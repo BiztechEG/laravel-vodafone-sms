@@ -76,13 +76,38 @@ final class CommandsTest extends TestCase
         config()->set('logging.channels.tapped-stack', ['driver' => 'stack', 'channels' => ['single', 'tapped']]);
 
         config()->set('vodafone-sms.log_channel', 'tapped');
-        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [tapped]: [tapped] cannot be built (RuntimeException)')->assertFailed();
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [tapped]: [tapped] cannot be built: Laravel used its emergency logger')->assertFailed();
 
         config()->set('vodafone-sms.log_channel', 'tapped-stack');
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [tapped-stack]: [tapped] cannot be built')->assertFailed();
 
         config()->set('logging.channels.tapped.tap', []);
+        Log::forgetChannel('tapped-stack');
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: tapped-stack')->assertSuccessful();
+    }
+
+    public function test_doctor_runs_each_tap_once_as_a_send_would(): void
+    {
+        $tap = new class
+        {
+            public int $runs = 0;
+
+            public function __invoke(mixed ...$arguments): void
+            {
+                if (++$this->runs > 1) {
+                    throw new \RuntimeException('this tap registers something once');
+                }
+            }
+        };
+        $this->app->instance('once-tap', $tap);
+        config()->set('logging.channels.once', ['driver' => 'monolog', 'handler' => NullHandler::class, 'tap' => ['once-tap']]);
+        config()->set('logging.channels.once-stack', ['driver' => 'stack', 'channels' => ['single', 'once']]);
+        config()->set('vodafone-sms.log_channel', 'once-stack');
+
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: once-stack')->assertSuccessful();
+
+        $this->assertSame(1, $tap->runs);
+        $this->assertArrayHasKey('once', Log::getChannels(), 'the member was built without the emergency fallback');
     }
 
     public function test_doctor_takes_stack_members_as_laravel_takes_them(): void

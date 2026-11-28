@@ -6,7 +6,6 @@ use BiztechEG\VodafoneSms\Accounts\Account;
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
 use BiztechEG\VodafoneSms\VodafoneSms;
 use Illuminate\Console\Command;
-use Illuminate\Log\Logger;
 use Illuminate\Log\LogManager;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -163,12 +162,18 @@ final class DoctorCommand extends Command
     /**
      * Laravel's LogManager answers a channel it cannot build with its
      * emergency logger instead of an error, and the package ignores a channel
-     * that throws, so a broken log_channel would otherwise go unnoticed. The
-     * channel is therefore built here the way LogManager::get() builds it,
-     * resolve() then its taps, without that fallback (and each member of a
-     * stack on its own, since a stack falls back member by member; a member
-     * is taken as Laravel takes it: a logger as it is, a name untrimmed). A
-     * channel already built at runtime, with Log::build() say, is fine.
+     * that throws, so a broken log_channel would otherwise go unnoticed.
+     *
+     * The config is checked first without building anything (every name
+     * known, no stack containing itself, each member taken as Laravel takes
+     * it: a logger as it is, a name untrimmed). The channel is then built once,
+     * through LogManager::channel() as a send builds it, so each tap runs once
+     * as it does at runtime. LogManager keeps only a channel it built without
+     * the fallback, so every channel that build needed, stack members
+     * included, must be among its channels afterwards. A failure leaves
+     * Laravel's own "Unable to create configured logger" entry, with the
+     * exception, in its emergency log. A channel already built, with
+     * Log::build() say, is fine.
      */
     private function checkLogChannel(mixed $channel): void
     {
@@ -178,7 +183,10 @@ final class DoctorCommand extends Command
             return;
         }
 
-        $error = $this->logChannelError($this->laravel->make('log'), $channel, []);
+        $manager = $this->laravel->make('log');
+        $needed = [];
+        $error = $this->logChannelConfigError($manager, $channel, [], $needed)
+            ?? $this->logChannelBuildError($manager, $channel, $needed);
 
         $error === null
             ? $this->pass("log channel: {$channel}")
@@ -187,16 +195,18 @@ final class DoctorCommand extends Command
 
     /**
      * @param  list<string>  $stack  the stacks being checked, to catch one that contains itself
+     * @param  list<string>  $needed  the channels the build has to make, filled in here
      */
-    private function logChannelError(mixed $manager, string $channel, array $stack): ?string
+    private function logChannelConfigError(mixed $manager, string $channel, array $stack, array &$needed): ?string
     {
-        if ($manager instanceof LogManager && array_key_exists($channel, $manager->getChannels())) {
-            return null;
-        }
-
+        $built = $manager instanceof LogManager && array_key_exists($channel, $manager->getChannels());
         $config = config("logging.channels.{$channel}");
 
         if (! is_array($config)) {
+            if ($built) {
+                return null;
+            }
+
             return trim($channel) !== $channel && is_array(config('logging.channels.'.trim($channel)))
                 ? "[{$channel}] is not in logging.channels (Laravel does not trim the spaces around a stack member)"
                 : "[{$channel}] is not in logging.channels";
@@ -206,36 +216,59 @@ final class DoctorCommand extends Command
             return "the stack [{$channel}] contains itself";
         }
 
-        if (($config['driver'] ?? null) === 'stack') {
-            $members = $config['channels'] ?? [];
-            $members = is_string($members) ? explode(',', $members) : (is_array($members) ? $members : []);
+        if (! $built) {
+            $needed[] = $channel;
+        }
 
-            foreach ($members as $member) {
-                if ($member instanceof LoggerInterface) {
-                    continue;
-                }
+        if (($config['driver'] ?? null) !== 'stack') {
+            return null;
+        }
 
-                if (! is_string($member)) {
-                    return "the stack [{$channel}] has a member that is neither a channel name nor a logger";
-                }
+        $members = $config['channels'] ?? [];
+        $members = is_string($members) ? explode(',', $members) : (is_array($members) ? $members : []);
 
-                $error = $this->logChannelError($manager, $member, [...$stack, $channel]);
+        foreach ($members as $member) {
+            if ($member instanceof LoggerInterface) {
+                continue;
+            }
 
-                if ($error !== null) {
-                    return $error;
-                }
+            if (! is_string($member)) {
+                return "the stack [{$channel}] has a member that is neither a channel name nor a logger";
+            }
+
+            $error = $this->logChannelConfigError($manager, $member, [...$stack, $channel], $needed);
+
+            if ($error !== null) {
+                return $error;
             }
         }
 
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $needed
+     */
+    private function logChannelBuildError(mixed $manager, string $channel, array $needed): ?string
+    {
         try {
-            if ($manager instanceof LogManager) {
-                $logger = (new \ReflectionMethod($manager, 'resolve'))->invoke($manager, $channel);
-                (new \ReflectionMethod($manager, 'tap'))->invoke($manager, $channel, new Logger($logger, $this->laravel->make('events')));
-            } elseif (is_object($manager) && method_exists($manager, 'channel')) {
+            if (is_object($manager) && method_exists($manager, 'channel')) {
                 $manager->channel($channel);
             }
         } catch (Throwable $e) {
             return "[{$channel}] cannot be built (".$e::class.')';
+        }
+
+        if (! $manager instanceof LogManager) {
+            return null;
+        }
+
+        $built = $manager->getChannels();
+
+        foreach ($needed as $name) {
+            if (! array_key_exists($name, $built)) {
+                return "[{$name}] cannot be built: Laravel used its emergency logger instead (its log says why)";
+            }
         }
 
         return null;
