@@ -11,6 +11,7 @@ use BiztechEG\VodafoneSms\Notifications\VodafoneSmsChannel;
 use BiztechEG\VodafoneSms\Support\SafeLog;
 use BiztechEG\VodafoneSms\Transport\HttpTransport;
 use BiztechEG\VodafoneSms\Transport\LogTransport;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Notifications\ChannelManager;
@@ -24,38 +25,31 @@ class VodafoneSmsServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/vodafone-sms.php', 'vodafone-sms');
 
         // Everything is resolved lazily: no secret is read and nothing is sent
-        // until the app actually uses the package.
+        // until the app actually uses the package. Config, the event
+        // dispatcher and the driver are read at use time, not captured when
+        // the manager is first resolved.
 
         $this->app->singleton(AccountRepository::class, fn (Application $app) => new AccountRepository(
-            (array) $app->make('config')->get('vodafone-sms', [])
+            fn (): array => (array) $app->make('config')->get('vodafone-sms', [])
         ));
 
         // A private HTTP factory with no event dispatcher, so HTTP-client
         // events (and the tools that record them) never see the password.
         $this->app->singleton('vodafone-sms.http', fn () => new Factory);
 
-        $this->app->singleton(SafeLog::class, function (Application $app) {
+        $this->app->bind(SafeLog::class, function (Application $app) {
             $channel = $app->make('config')->get('vodafone-sms.log_channel');
 
             return new SafeLog(is_string($channel) && $channel !== '' ? $app->make('log')->channel($channel) : null);
         });
 
-        $this->app->singleton(VodafoneSms::class, function (Application $app) {
-            $config = $app->make('config');
-
-            return new VodafoneSms(
-                $app->make(AccountRepository::class),
-                fn (): Transport => $this->transport($app),
-                $app->make('events'),
-                $app->make(SafeLog::class),
-                [
-                    'notification_max' => max(1, (int) $config->get('vodafone-sms.notification.max_messages', 10)),
-                    'chunk_size' => max(1, min(1000, (int) $config->get('vodafone-sms.campaign.chunk_size', 1000))),
-                    'dedupe' => (bool) $config->get('vodafone-sms.campaign.dedupe', true),
-                    'auto_reference' => (bool) $config->get('vodafone-sms.auto_reference', false),
-                ],
-            );
-        });
+        $this->app->singleton(VodafoneSms::class, fn (Application $app) => new VodafoneSms(
+            $app->make(AccountRepository::class),
+            fn (): Transport => $this->transport($app),
+            fn (): Dispatcher => $app->make('events'),
+            fn (): SafeLog => $app->make(SafeLog::class),
+            fn (): array => self::options($app),
+        ));
 
         $this->app->bind(VodafoneSmsChannel::class, fn (Application $app) => new VodafoneSmsChannel(
             $app->make(VodafoneSms::class)
@@ -75,6 +69,21 @@ class VodafoneSmsServiceProvider extends ServiceProvider
 
             $this->commands([DoctorCommand::class, SendCommand::class]);
         }
+    }
+
+    /**
+     * @return array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}
+     */
+    private static function options(Application $app): array
+    {
+        $config = $app->make('config');
+
+        return [
+            'notification_max' => max(1, (int) $config->get('vodafone-sms.notification.max_messages', 10)),
+            'chunk_size' => max(1, min(1000, (int) $config->get('vodafone-sms.campaign.chunk_size', 1000))),
+            'dedupe' => (bool) $config->get('vodafone-sms.campaign.dedupe', true),
+            'auto_reference' => (bool) $config->get('vodafone-sms.auto_reference', false),
+        ];
     }
 
     private function transport(Application $app): Transport

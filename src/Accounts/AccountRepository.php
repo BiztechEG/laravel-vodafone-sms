@@ -13,32 +13,32 @@ use Closure;
  *     VodafoneSms::resolveAccountsUsing(fn (string $name) => Tenant::smsConfig($name));
  *
  * The resolver returns the same array shape as a config entry, or null.
+ *
+ * Config is read on every lookup and accounts are not cached: building one is
+ * cheap, a config change (in a test, say) applies at once, and credentials a
+ * resolver returns are never kept past the send (rotation, long-running
+ * workers). A resolver that queries a database may cache on its own side.
  */
 final class AccountRepository
 {
-    /** @var array<string, Account> */
-    private array $resolved = [];
-
     /** @var (Closure(string): (array<string, mixed>|null))|null */
     private ?Closure $resolver = null;
 
     /**
-     * @param  array<string, mixed>  $config  the "vodafone-sms" config array
+     * @param  Closure(): array<string, mixed>  $config  returns the "vodafone-sms" config array
      */
-    public function __construct(#[\SensitiveParameter] private readonly array $config) {}
+    public function __construct(private readonly Closure $config) {}
 
     public function defaultName(): string
     {
-        $default = $this->config['default'] ?? 'main';
+        $default = $this->config()['default'] ?? 'main';
 
         return is_string($default) && $default !== '' ? $default : 'main';
     }
 
     public function get(?string $name = null): Account
     {
-        $name ??= $this->defaultName();
-
-        return $this->resolved[$name] ??= $this->build($name);
+        return $this->build($name ?? $this->defaultName());
     }
 
     /**
@@ -47,7 +47,6 @@ final class AccountRepository
     public function resolveUsing(?Closure $resolver): void
     {
         $this->resolver = $resolver;
-        $this->resolved = [];
     }
 
     /**
@@ -68,23 +67,15 @@ final class AccountRepository
      */
     public function configured(): array
     {
-        $accounts = $this->config['accounts'] ?? [];
+        $accounts = $this->config()['accounts'] ?? [];
 
         return is_array($accounts) ? array_values(array_map('strval', array_keys($accounts))) : [];
     }
 
-    public function forget(?string $name = null): void
-    {
-        if ($name === null) {
-            $this->resolved = [];
-        } else {
-            unset($this->resolved[$name]);
-        }
-    }
-
     private function build(string $name): Account
     {
-        $entry = $this->config['accounts'][$name] ?? null;
+        $accounts = $this->config()['accounts'] ?? [];
+        $entry = is_array($accounts) ? ($accounts[$name] ?? null) : null;
 
         if (! is_array($entry) && $this->resolver !== null) {
             $entry = ($this->resolver)($name);
@@ -102,8 +93,16 @@ final class AccountRepository
      */
     private function defaults(): array
     {
-        $defaults = $this->config['defaults'] ?? [];
+        $defaults = $this->config()['defaults'] ?? [];
 
         return is_array($defaults) ? $defaults : [];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function config(): array
+    {
+        return ($this->config)();
     }
 }

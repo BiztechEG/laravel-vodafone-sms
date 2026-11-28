@@ -35,12 +35,13 @@ final class Gateway
 {
     /**
      * @param  Closure(): Transport  $transport  resolved on every send, so a fake swapped in later is used
+     * @param  Closure(): Dispatcher  $events  resolved on every send, so Event::fake() after this point still applies
      * @param  array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options
      */
     public function __construct(
         private readonly Account $account,
         private readonly Closure $transport,
-        private readonly Dispatcher $events,
+        private readonly Closure $events,
         private readonly SafeLog $log,
         private readonly array $options,
         private readonly ?string $sender = null,
@@ -329,7 +330,7 @@ final class Gateway
 
         if (! $result->accepted()) {
             $this->log->warning('rejected', $context);
-            $this->events->dispatch(new SmsRequestRejected($result));
+            ($this->events)()->dispatch(new SmsRequestRejected($result));
 
             throw RequestRejectedException::for($result);
         }
@@ -338,10 +339,10 @@ final class Gateway
 
         if ($result->suspended()) {
             $this->log->warning('suspended', $context);
-            $this->events->dispatch(new AccountSuspended($result));
+            ($this->events)()->dispatch(new AccountSuspended($result));
         }
 
-        $this->events->dispatch(new SmsSubmitted($result));
+        ($this->events)()->dispatch(new SmsSubmitted($result));
 
         return $result;
     }

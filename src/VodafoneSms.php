@@ -34,15 +34,20 @@ class VodafoneSms
     private ?Transport $override = null;
 
     /**
+     * Everything but the account repository is read when it is used, so a
+     * config change or Event::fake() after the first send still applies.
+     *
      * @param  Closure(): Transport  $transportFactory  builds the transport the "driver" setting names
-     * @param  array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options
+     * @param  Closure(): Dispatcher  $events
+     * @param  Closure(): SafeLog  $log
+     * @param  Closure(): array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options
      */
     public function __construct(
         private readonly AccountRepository $accounts,
         private readonly Closure $transportFactory,
-        private readonly Dispatcher $events,
-        private readonly SafeLog $log,
-        private readonly array $options,
+        private readonly Closure $events,
+        private readonly Closure $log,
+        private readonly Closure $options,
     ) {}
 
     /**
@@ -100,7 +105,7 @@ class VodafoneSms
 
     public function transport(): Transport
     {
-        return $this->override ??= ($this->transportFactory)();
+        return $this->override ?? ($this->transportFactory)();
     }
 
     public function analyze(string $text): TextInfo
@@ -123,6 +128,6 @@ class VodafoneSms
 
     private function gateway(Account $account): Gateway
     {
-        return new Gateway($account, fn () => $this->transport(), $this->events, $this->log, $this->options);
+        return new Gateway($account, fn () => $this->transport(), $this->events, ($this->log)(), ($this->options)());
     }
 }
