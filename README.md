@@ -193,6 +193,9 @@ Each notification is one notification-interface request. To message many users a
 | `Events\AccountSuspended` | A message came back `SUSPENDED`: alert someone |
 
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
+A listener in the same process sees the SMS texts. A queued listener gets the result with every text blanked, so an
+OTP never sits in the jobs table, and `json_encode()` of a result (what Telescope and Monolog record) gives metadata
+only, with masked numbers.
 
 ## Testing
 

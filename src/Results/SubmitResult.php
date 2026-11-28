@@ -2,19 +2,25 @@
 
 namespace BiztechEG\VodafoneSms\Results;
 
+use BiztechEG\VodafoneSms\Data\SmsMessage;
 use BiztechEG\VodafoneSms\Data\Submission;
 use BiztechEG\VodafoneSms\Enums\Endpoint;
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
 use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
+use BiztechEG\VodafoneSms\Support\Msisdn;
+use JsonSerializable;
 
 /**
  * Vodafone's answer to one request.
  *
  * accepted(): the request passed (ResultStatus SUCCESS).
  * successful(): it passed and every message was SUBMITTED.
+ *
+ * json_encode() gives metadata only (masked numbers, no texts), so a result
+ * that reaches a log or a recorder such as Telescope leaks no OTP.
  */
-final class SubmitResult
+final class SubmitResult implements JsonSerializable
 {
     /** @var list<MessageResult> */
     public readonly array $messages;
@@ -102,5 +108,48 @@ final class SubmitResult
     public function suspended(): bool
     {
         return $this->hasStatus(SmsStatus::Suspended);
+    }
+
+    /**
+     * The same result with every SMS text blanked (numbers, senders and
+     * statuses kept), for anything that leaves the process.
+     */
+    public function withoutTexts(): self
+    {
+        $messages = array_map(
+            fn (SmsMessage $message) => new SmsMessage($message->to, '', $message->sender),
+            $this->submission->messages,
+        );
+
+        return new self(
+            $this->account,
+            $this->endpoint,
+            new Submission($messages, $this->submission->reference),
+            $this->status,
+            array_map(fn (MessageResult $result) => $result->status, $this->messages),
+            $this->rawCode,
+            $this->errorCode,
+        );
+    }
+
+    /**
+     * @return array{account: string, endpoint: string, status: string, code: int|null, reference: string|null, count: int, submitted: int, messages: list<array{to: string, sender: string|null, status: string}>}
+     */
+    public function jsonSerialize(): array
+    {
+        return [
+            'account' => $this->account,
+            'endpoint' => $this->endpoint->value,
+            'status' => $this->status->value,
+            'code' => $this->rawCode,
+            'reference' => $this->submission->reference,
+            'count' => count($this->messages),
+            'submitted' => $this->submittedCount(),
+            'messages' => array_map(fn (MessageResult $result) => [
+                'to' => Msisdn::mask($result->message->to),
+                'sender' => $result->message->sender,
+                'status' => $result->status->value,
+            ], $this->messages),
+        ];
     }
 }
