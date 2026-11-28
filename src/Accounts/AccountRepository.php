@@ -57,7 +57,16 @@ final class AccountRepository
      */
     public function make(string $name, #[\SensitiveParameter] array $config): Account
     {
-        return Account::fromArray($name, array_replace_recursive($this->defaults(), $config));
+        $merged = array_replace_recursive($this->defaults(), $config);
+
+        // An account's senders replace the shared ones whole. Merged key by
+        // key, the lists ['D1', 'D2'] and ['Mine'] would give ['Mine', 'D2']:
+        // a sender the account does not own.
+        if (array_key_exists('senders', $config)) {
+            $merged['senders'] = $config['senders'];
+        }
+
+        return Account::fromArray($name, $merged);
     }
 
     /**

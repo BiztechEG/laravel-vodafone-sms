@@ -156,4 +156,26 @@ final class AccountsTest extends TestCase
         $this->assertSame('Brand', $account->resolveSender('Brand'));
         $this->assertSame('Brand', $account->resolveSender('otp'));
     }
+
+    public function test_an_account_senders_list_replaces_the_shared_one(): void
+    {
+        config()->set('vodafone-sms.defaults.senders', ['D1', 'D2']);
+        config()->set('vodafone-sms.defaults.default_sender', 'D1');
+
+        $own = VodafoneSms::using(['senders' => ['Mine'], 'default_sender' => 'Mine'])->account();
+        $this->assertSame(['Mine' => 'Mine'], $own->senders);
+        $this->assertRaises(fn () => $own->resolveSender('D2'), SenderNotAllowedException::class);
+
+        $shared = VodafoneSms::using([])->account();
+        $this->assertSame(['D1' => 'D1', 'D2' => 'D2'], $shared->senders);
+    }
+
+    public function test_an_account_senders_map_replaces_the_shared_one(): void
+    {
+        config()->set('vodafone-sms.defaults.senders', ['otp' => 'Shared']);
+
+        $account = VodafoneSms::using(['senders' => ['promo' => 'Mine'], 'default_sender' => 'promo'])->account();
+
+        $this->assertSame(['promo' => 'Mine'], $account->senders);
+    }
 }
