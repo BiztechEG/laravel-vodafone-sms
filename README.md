@@ -206,7 +206,8 @@ retried instead of counting as sent; `$e->retryable()` is true for `FAILED_TO_SU
 | `Events\AccountSuspended` | A message came back `SUSPENDED`: alert someone |
 
 A listener that throws does not fail the send (the SMS has already gone out); its exception is reported to your
-exception handler. A log channel or exception handler that throws in turn is ignored for the same reason.
+exception handler. A log channel or exception handler that throws in turn, or a log channel that cannot be built, is
+ignored for the same reason; `vodafone-sms:doctor` reports a `log_channel` that does not exist.
 
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
 A listener in the same process sees the SMS texts. A `SubmitResult` blanks every text when it is serialized, so an

@@ -45,6 +45,8 @@ final class DoctorCommand extends Command
             ? $this->pass("notification max messages per request: {$notificationMax}")
             : $this->caution("notification.max_messages is {$notificationMax}: bulk traffic on the notification interface gets the account suspended");
 
+        $this->checkLogChannel($config['log_channel'] ?? null);
+
         $repository = $sms->accounts();
         $names = (array) $this->option('account') ?: $repository->configured();
 
@@ -152,6 +154,33 @@ final class DoctorCommand extends Command
         }
 
         $then === null ? $this->pass("{$key} is set") : $then($value);
+    }
+
+    /**
+     * Laravel answers an unknown channel with its emergency logger instead of
+     * an error, and the package ignores a channel that throws, so a typo here
+     * would otherwise go unnoticed.
+     */
+    private function checkLogChannel(mixed $channel): void
+    {
+        if (! is_string($channel) || $channel === '') {
+            $this->pass('log channel: none (sends are not logged)');
+
+            return;
+        }
+
+        if (! is_array(config("logging.channels.{$channel}"))) {
+            $this->problem("log_channel [{$channel}] is not in logging.channels: nothing would be logged");
+
+            return;
+        }
+
+        try {
+            $this->laravel->make('log')->channel($channel);
+            $this->pass("log channel: {$channel}");
+        } catch (Throwable $e) {
+            $this->problem("log_channel [{$channel}] cannot be built (".$e::class.')');
+        }
     }
 
     private function pass(string $message): void

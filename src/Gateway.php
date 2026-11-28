@@ -395,9 +395,18 @@ final class Gateway
         return $result;
     }
 
+    /**
+     * The log runs after Vodafone has answered, so a channel that cannot even
+     * be built must not fail the send either: it is replaced by no logging.
+     * vodafone-sms:doctor reports a log_channel that does not exist.
+     */
     private function log(): SafeLog
     {
-        return ($this->log)();
+        try {
+            return ($this->log)();
+        } catch (\Throwable) {
+            return new SafeLog(null);
+        }
     }
 
     /**

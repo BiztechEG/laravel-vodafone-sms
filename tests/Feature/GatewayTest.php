@@ -21,6 +21,7 @@ use BiztechEG\VodafoneSms\Exceptions\UnknownOutcomeException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Http\SecureHash;
 use BiztechEG\VodafoneSms\Http\XmlPayload;
+use BiztechEG\VodafoneSms\Support\SafeLog;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use GuzzleHttp\Exception\TransferException;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -481,5 +482,17 @@ final class GatewayTest extends TestCase
         $this->assertNull($result->chunks[0]->rejection());
         $this->assertTrue($result->chunks[1]->skipped);
         $this->assertSame(['201000000002'], array_map(fn (SmsMessage $m) => $m->to, $result->unsent()));
+    }
+
+    public function test_a_log_channel_that_cannot_be_built_does_not_lose_a_campaign(): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', 1);
+        $this->app->bind(SafeLog::class, fn () => throw new \RuntimeException('channel construction failed'));
+        $sms = VodafoneSms::fake();
+
+        $result = VodafoneSms::campaign(['01000000001', '01000000002'], 'x');
+
+        $this->assertSame(2, $result->submittedCount());
+        $this->assertCount(2, $sms->submissions());
     }
 }

@@ -33,6 +33,17 @@ final class CommandsTest extends TestCase
             ->assertFailed();
     }
 
+    public function test_doctor_checks_the_log_channel(): void
+    {
+        config()->set('vodafone-sms.log_channel', 'stack');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: stack')->assertSuccessful();
+
+        config()->set('vodafone-sms.log_channel', 'no-such-channel');
+        $this->artisan('vodafone-sms:doctor')
+            ->expectsOutputToContain('log_channel [no-such-channel] is not in logging.channels')
+            ->assertFailed();
+    }
+
     public function test_doctor_fails_the_log_driver_in_production(): void
     {
         config()->set('vodafone-sms.driver', 'log');
