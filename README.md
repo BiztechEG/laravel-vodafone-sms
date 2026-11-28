@@ -209,9 +209,11 @@ A listener that throws does not fail the send (the SMS has already gone out); it
 exception handler. A log channel or exception handler that throws in turn is ignored for the same reason.
 
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
-A listener in the same process sees the SMS texts. A queued listener gets the result with every text blanked, so an
-OTP never sits in the jobs table, and `json_encode()` of a result (what Telescope and Monolog record) gives metadata
-only, with masked numbers.
+A listener in the same process sees the SMS texts. A `SubmitResult` blanks every text when it is serialized, so an
+OTP never sits in the jobs table, a cache or a session (a queued listener, or a rejection exception you queue, gets
+it without texts), and `json_encode()` of a result or a `CampaignResult` (what Telescope and Monolog record) gives
+metadata only, with masked numbers. A serialized `CampaignResult` keeps each chunk's messages, so `unsent()` still
+works after a queue.
 
 ## Testing
 

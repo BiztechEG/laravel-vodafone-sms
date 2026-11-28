@@ -3,6 +3,8 @@
 namespace BiztechEG\VodafoneSms\Results;
 
 use BiztechEG\VodafoneSms\Data\SmsMessage;
+use BiztechEG\VodafoneSms\Support\Msisdn;
+use JsonSerializable;
 use Throwable;
 
 /**
@@ -15,8 +17,13 @@ use Throwable;
  * whether the chunk went out), the remaining chunks are not sent and are
  * marked skipped. unsent() lists the messages that can be sent again later.
  * Call throw() to turn the first error into an exception.
+ *
+ * json_encode() gives metadata only (counts, masked numbers, no texts), for a
+ * log or a recorder. serialize() keeps each chunk's messages, texts included,
+ * so unsent() still works when the result is queued for a later resend; the
+ * per-chunk SubmitResults lose their texts as they always do.
  */
-final class CampaignResult
+final class CampaignResult implements JsonSerializable
 {
     /**
      * @param  list<CampaignChunk>  $chunks
@@ -105,9 +112,11 @@ final class CampaignResult
                 continue;
             }
 
-            foreach ($chunk->result->messages ?? [] as $message) {
+            // From the chunk's submission, not the result: a result that went
+            // through serialize() has lost its texts.
+            foreach ($chunk->result->messages ?? [] as $index => $message) {
                 if ($message->status->isRetryable()) {
-                    $unsent[] = $message->message;
+                    $unsent[] = $chunk->submission->messages[$index] ?? $message->message;
                 }
             }
         }
@@ -138,5 +147,30 @@ final class CampaignResult
         }
 
         return $this;
+    }
+
+    /**
+     * @return array{account: string, total: int, submitted: int, duplicates: int, invalid: list<array{to: string, reason: string}>, chunks: list<array{index: int, count: int, reference: string|null, skipped: bool, error: array{type: string, message: string}|null, result: SubmitResult|null}>}
+     */
+    public function jsonSerialize(): array
+    {
+        return [
+            'account' => $this->account,
+            'total' => $this->total(),
+            'submitted' => $this->submittedCount(),
+            'duplicates' => $this->duplicates,
+            'invalid' => array_map(fn (array $invalid) => [
+                'to' => Msisdn::mask($invalid['message']->to),
+                'reason' => $invalid['reason'],
+            ], $this->invalid),
+            'chunks' => array_map(fn (CampaignChunk $chunk) => [
+                'index' => $chunk->index,
+                'count' => $chunk->submission->count(),
+                'reference' => $chunk->submission->reference,
+                'skipped' => $chunk->skipped,
+                'error' => $chunk->error === null ? null : ['type' => $chunk->error::class, 'message' => $chunk->error->getMessage()],
+                'result' => $chunk->result,
+            ], $this->chunks),
+        ];
     }
 }

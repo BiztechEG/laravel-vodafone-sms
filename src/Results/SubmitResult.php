@@ -24,6 +24,10 @@ use JsonSerializable;
  *
  * json_encode() gives metadata only (masked numbers, no texts), so a result
  * that reaches a log or a recorder such as Telescope leaks no OTP.
+ * serialize() blanks every SMS text, so a result never carries one into a
+ * queue, a cache or a session: not in an event for a queued listener, not in
+ * a RequestRejectedException or MessageNotSubmittedException. In-process
+ * code sees the texts.
  */
 final class SubmitResult implements JsonSerializable
 {
@@ -147,6 +151,40 @@ final class SubmitResult implements JsonSerializable
             $this->rawCode,
             $this->errorCode,
             $this->rawStatus,
+        );
+    }
+
+    /**
+     * @return array{account: string, endpoint: Endpoint, submission: Submission, status: ResultStatus, statuses: list<SmsStatus>, rawCode: int|null, errorCode: ErrorCode|null, rawStatus: string|null}
+     */
+    public function __serialize(): array
+    {
+        return [
+            'account' => $this->account,
+            'endpoint' => $this->endpoint,
+            'submission' => $this->withoutTexts()->submission,
+            'status' => $this->status,
+            'statuses' => $this->answeredPerMessage ? array_map(fn (MessageResult $result) => $result->status, $this->messages) : [],
+            'rawCode' => $this->rawCode,
+            'errorCode' => $this->errorCode,
+            'rawStatus' => $this->rawStatus,
+        ];
+    }
+
+    /**
+     * @param  array{account: string, endpoint: Endpoint, submission: Submission, status: ResultStatus, statuses: list<SmsStatus>, rawCode: int|null, errorCode: ErrorCode|null, rawStatus: string|null}  $data
+     */
+    public function __unserialize(array $data): void
+    {
+        $this->__construct(
+            $data['account'],
+            $data['endpoint'],
+            $data['submission'],
+            $data['status'],
+            $data['statuses'],
+            $data['rawCode'],
+            $data['errorCode'],
+            $data['rawStatus'],
         );
     }
 

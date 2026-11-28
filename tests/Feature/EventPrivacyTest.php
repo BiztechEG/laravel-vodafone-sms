@@ -3,9 +3,11 @@
 namespace BiztechEG\VodafoneSms\Tests\Feature;
 
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\SmsStatus;
 use BiztechEG\VodafoneSms\Events\AccountSuspended;
 use BiztechEG\VodafoneSms\Events\SmsRequestRejected;
 use BiztechEG\VodafoneSms\Events\SmsSubmitted;
+use BiztechEG\VodafoneSms\Exceptions\MessageNotSubmittedException;
 use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
@@ -67,6 +69,46 @@ final class EventPrivacyTest extends TestCase
         } catch (RequestRejectedException $e) {
             $this->assertStringNotContainsString('4821', serialize(new SmsRequestRejected($e->result)));
         }
+    }
+
+    public function test_a_result_never_serializes_a_text(): void
+    {
+        $result = $this->sendAndCatch();
+        $copy = unserialize(serialize($result));
+
+        $this->assertStringNotContainsString('4821', serialize($result));
+        $this->assertSame('', $copy->first()?->message->text);
+        $this->assertSame('201012345678', $copy->first()?->message->to);
+        $this->assertSame($result->status, $copy->status);
+        $this->assertTrue($copy->successful());
+        $this->assertSame('Your code is 4821', $result->first()?->message->text, 'the original keeps its text');
+
+        VodafoneSms::fake()->nextStatuses(SmsStatus::FailedToSubmit);
+        $e = new MessageNotSubmittedException(VodafoneSms::send('01012345678', 'Your code is 4821'));
+        $this->assertStringNotContainsString('4821', serialize($e->result));
+        $this->assertTrue(unserialize(serialize($e->result))->accepted());
+    }
+
+    public function test_a_campaign_result_json_has_no_text_and_a_queued_one_can_still_be_resent(): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', 2);
+        VodafoneSms::fake()->nextStatuses(SmsStatus::Submitted, SmsStatus::FailedToSubmit);
+
+        $result = VodafoneSms::campaign(['01000000001', '01000000002', '01000000003', 'not a number'], 'Sale 4821');
+        $json = (string) json_encode($result);
+        $data = json_decode($json, true);
+
+        $this->assertStringNotContainsString('4821', $json);
+        $this->assertStringNotContainsString('201000000001', $json);
+        $this->assertSame(3, $data['total']);
+        $this->assertSame(2, $data['submitted']);
+        $this->assertCount(1, $data['invalid']);
+        $this->assertSame('2010******01', $data['chunks'][0]['result']['messages'][0]['to']);
+
+        $unsent = unserialize(serialize($result))->unsent();
+        $this->assertCount(1, $unsent);
+        $this->assertSame('201000000002', $unsent[0]->to);
+        $this->assertSame('Sale 4821', $unsent[0]->text);
     }
 
     private function sendAndCatch(): SubmitResult
