@@ -13,7 +13,11 @@ final class CampaignChunk
         public readonly Submission $submission,
         public readonly ?SubmitResult $result = null,
         public readonly ?Throwable $error = null,
-        /** Not sent because an earlier chunk failed in a way every chunk would. */
+        /**
+         * Not sent: an earlier chunk failed in a way every later chunk would
+         * (authentication or account error, suspension, rate limit), or with
+         * a transport error that leaves it unknown whether it went out.
+         */
         public readonly bool $skipped = false,
     ) {}
 

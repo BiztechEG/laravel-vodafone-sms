@@ -106,6 +106,11 @@ final class Gateway
      * SmsMessage objects. Split into requests of campaign.chunk_size; invalid
      * messages and repeats are dropped and reported, not thrown.
      *
+     * The remaining chunks are skipped after an authentication or account
+     * error, a transport error, a SUSPENDED answer, or a chunk refused
+     * entirely by the rate limit. CampaignResult::unsent() lists what can be
+     * sent again later.
+     *
      * @param  iterable<string|SmsMessage>  $recipients
      */
     public function campaign(iterable $recipients, ?string $text = null, ?string $reference = null): CampaignResult
@@ -166,7 +171,11 @@ final class Gateway
             }
 
             try {
-                $chunks[] = new CampaignChunk($index, $submission, $this->dispatch(Endpoint::Campaign, $submission));
+                $result = $this->dispatch(Endpoint::Campaign, $submission);
+                $chunks[] = new CampaignChunk($index, $submission, $result);
+                // A suspended account, or a rate limit that refused a whole
+                // chunk, refuses the next chunk too: stop hammering it.
+                $stop = $result->suspended() || self::rateLimited($result);
             } catch (RequestRejectedException $e) {
                 $chunks[] = new CampaignChunk($index, $submission, $e->result, $e);
                 $stop = $e->category()?->needsAttention() ?? false;
@@ -271,6 +280,17 @@ final class Gateway
             $text,
             $this->account->resolveSender($message->sender ?? $this->sender),
         );
+    }
+
+    private static function rateLimited(SubmitResult $result): bool
+    {
+        foreach ($result->messages as $message) {
+            if (! $message->status->isRetryable()) {
+                return false;
+            }
+        }
+
+        return $result->messages !== [];
     }
 
     private function reference(?string $reference): ?string

@@ -4,6 +4,8 @@ namespace BiztechEG\VodafoneSms\Tests\Feature;
 
 use BiztechEG\VodafoneSms\Data\SmsMessage;
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\SmsStatus;
+use BiztechEG\VodafoneSms\Events\AccountSuspended;
 use BiztechEG\VodafoneSms\Exceptions\AuthenticationException;
 use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
 use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
@@ -12,6 +14,7 @@ use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 
 final class CampaignTest extends TestCase
@@ -144,5 +147,66 @@ final class CampaignTest extends TestCase
             fn () => VodafoneSms::campaign([SmsMessage::make('01012345678', 'x', 'Nope')]),
             SenderNotAllowedException::class,
         );
+    }
+
+    public function test_a_suspension_stops_the_remaining_chunks(): void
+    {
+        $this->useChunkSize(2);
+        Event::fake([AccountSuspended::class]);
+        $sms = VodafoneSms::fake();
+        $sms->nextStatuses(SmsStatus::Suspended);
+
+        $result = VodafoneSms::campaign(self::numbers(6), 'promo');
+
+        $this->assertSame([false, true, true], array_map(fn ($c) => $c->skipped, $result->chunks));
+        $this->assertCount(1, $sms->submissions());
+        $this->assertCount(2, $sms->submissions()[0]->messages);
+        $this->assertCount(4, $result->unsent());
+        Event::assertDispatchedTimes(AccountSuspended::class, 1);
+    }
+
+    public function test_a_chunk_refused_by_the_rate_limit_stops_the_rest(): void
+    {
+        $this->useChunkSize(2);
+        $sms = VodafoneSms::fake();
+        $sms->nextStatuses(SmsStatus::Submitted)->nextStatuses(SmsStatus::FailedToSubmit);
+
+        $result = VodafoneSms::campaign(self::numbers(6), 'promo');
+
+        $this->assertSame([false, false, true], array_map(fn ($c) => $c->skipped, $result->chunks));
+        $this->assertSame(2, $result->submittedCount());
+        $this->assertSame(['201000000003', '201000000004', '201000000005', '201000000006'], array_map(fn ($m) => $m->to, $result->unsent()));
+    }
+
+    public function test_a_partly_rate_limited_chunk_does_not_stop_the_campaign(): void
+    {
+        $this->useChunkSize(2);
+        $sms = VodafoneSms::fake();
+        $sms->nextStatuses(SmsStatus::Submitted, SmsStatus::FailedToSubmit);
+
+        $result = VodafoneSms::campaign(self::numbers(6), 'promo');
+
+        $this->assertSame([false, false, false], array_map(fn ($c) => $c->skipped, $result->chunks));
+        $this->assertSame(5, $result->submittedCount());
+        $this->assertSame(['201000000002'], array_map(fn ($m) => $m->to, $result->unsent()));
+    }
+
+    public function test_unsent_leaves_out_chunks_with_an_unknown_outcome(): void
+    {
+        $this->useChunkSize(2);
+        $sms = VodafoneSms::fake();
+        $sms->nextStatuses(SmsStatus::Submitted)->throwNext(new TransportException('timeout'));
+
+        $result = VodafoneSms::campaign(self::numbers(6), 'promo');
+
+        // Chunk 2 may have gone out, so only the skipped chunk 3 is unsent.
+        $this->assertSame(['201000000005', '201000000006'], array_map(fn ($m) => $m->to, $result->unsent()));
+    }
+
+    private function useChunkSize(int $size): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', $size);
+        $this->app->forgetInstance(\BiztechEG\VodafoneSms\VodafoneSms::class);
+        VodafoneSms::clearResolvedInstances();
     }
 }

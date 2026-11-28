@@ -97,8 +97,10 @@ $result->failedChunks();        // requests that failed or were skipped
 $result->throw();               // rethrow the first error, if you prefer exceptions
 ```
 
-A campaign never throws for one bad chunk. After an authentication or account error (every later chunk would fail
-the same way), or a network error (it is unknown whether the chunk went out), the rest is skipped and reported.
+A campaign never throws for one bad chunk. The rest is skipped and reported after an authentication or account error,
+a `SUSPENDED` answer or a chunk the rate limit refused entirely (every later chunk would fail the same way), or after
+a network error (it is unknown whether the chunk went out). `$result->unsent()` lists the messages that certainly did
+not go out (skipped, refused, or `FAILED_TO_SUBMITTED`), ready to send again later.
 
 ### Results and errors
 

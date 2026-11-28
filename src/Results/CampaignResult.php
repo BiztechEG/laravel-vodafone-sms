@@ -10,8 +10,10 @@ use Throwable;
  *
  * A campaign does not throw when one chunk fails: each chunk records its own
  * result or error, so you can see what went out. After an authentication or
- * account error, or a transport error (where it is unknown whether the chunk
- * went out), the remaining chunks are not sent and are marked skipped.
+ * account error, a SUSPENDED answer, a chunk refused entirely by the rate
+ * limit (FAILED_TO_SUBMITTED), or a transport error (where it is unknown
+ * whether the chunk went out), the remaining chunks are not sent and are
+ * marked skipped. unsent() lists the messages that can be sent again later.
  * Call throw() to turn the first error into an exception.
  */
 final class CampaignResult
@@ -81,6 +83,35 @@ final class CampaignResult
     public function failedChunks(): array
     {
         return array_values(array_filter($this->chunks, fn (CampaignChunk $c) => $c->error !== null || $c->skipped));
+    }
+
+    /**
+     * Messages that certainly did not go out and can be sent again later:
+     * those in skipped chunks and in chunks Vodafone refused, and those it
+     * answered FAILED_TO_SUBMITTED (a rate limit). Chunks that ended in a
+     * transport error are left out, because they may have been sent.
+     *
+     * @return list<SmsMessage>
+     */
+    public function unsent(): array
+    {
+        $unsent = [];
+
+        foreach ($this->chunks as $chunk) {
+            if ($chunk->skipped || $chunk->rejection() !== null) {
+                array_push($unsent, ...$chunk->submission->messages);
+
+                continue;
+            }
+
+            foreach ($chunk->result->messages ?? [] as $message) {
+                if ($message->status->isRetryable()) {
+                    $unsent[] = $message->message;
+                }
+            }
+        }
+
+        return $unsent;
     }
 
     public function firstError(): ?Throwable
