@@ -24,7 +24,8 @@ use several accounts and sender names, and test it all without sending a single 
 - **Laravel notification channel**, a **test fake** with assertions, and a **`log` driver** for machines that are not on
   Vodafone's IP whitelist.
 - **Events** for accepted requests, rejected requests and account suspension.
-- **No secrets leak.** Logs carry metadata only (never numbers, texts or passwords). Requests go through a private
+- **No secrets leak.** Logs carry metadata only (never numbers, texts or passwords); an invalid-number exception
+  shows the number masked (`2010******78`). Requests go through a private
   HTTP client that Telescope and similar tools don't record. Credentials are redacted from dumps.
 - **`vodafone-sms:doctor`** checks the configuration. **`vodafone-sms:send`** sends a test SMS or previews it.
 

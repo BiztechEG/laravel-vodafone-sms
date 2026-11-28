@@ -178,4 +178,31 @@ final class AccountsTest extends TestCase
 
         $this->assertSame(['promo' => 'Mine'], $account->senders);
     }
+
+    public function test_allow_international_reads_strings_as_booleans(): void
+    {
+        foreach (['false' => false, '0' => false, '' => false, 'true' => true, '1' => true] as $value => $expected) {
+            $account = VodafoneSms::using(['senders' => ['B'], 'allow_international' => (string) $value])->account();
+            $this->assertSame($expected, $account->allowInternational, "allow_international [{$value}]");
+        }
+    }
+
+    public function test_passwords_and_secrets_are_not_trimmed(): void
+    {
+        $account = VodafoneSms::using(['account_id' => ' 7 ', 'password' => ' pass ', 'secret' => "sec\t", 'senders' => ['B']])->account();
+
+        $this->assertSame('7', $account->accountId());
+        $this->assertSame(' pass ', $account->password());
+        $this->assertSame("sec\t", $account->secret());
+        $this->assertFalse(VodafoneSms::using(['password' => '   ', 'senders' => ['B']])->account()->hasCredentials());
+    }
+
+    public function test_a_numeric_alias_stays_an_alias(): void
+    {
+        $account = VodafoneSms::using(['senders' => ['2020' => 'Brand', 'otp' => 'Other'], 'default_sender' => '2020'])->account();
+
+        $this->assertSame(['2020' => 'Brand', 'otp' => 'Other'], $account->senders);
+        $this->assertSame('Brand', $account->resolveSender('2020'));
+        $this->assertSame(['A' => 'A', 'B' => 'B'], VodafoneSms::using(['senders' => ['A', 'B']])->account()->senders);
+    }
 }

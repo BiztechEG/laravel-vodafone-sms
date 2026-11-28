@@ -66,13 +66,14 @@ final class Account
         return new self(
             name: $name,
             accountId: self::string($config['account_id'] ?? null),
-            password: self::string($config['password'] ?? null),
-            secret: self::string($config['secret'] ?? null),
+            password: self::credential($config['password'] ?? null),
+            secret: self::credential($config['secret'] ?? null),
             senders: self::senders($name, $config['senders'] ?? []),
             defaultSender: self::string($config['default_sender'] ?? null),
             keyMode: strtolower(self::string($config['key_mode'] ?? null) ?? 'raw'),
             baseUrl: self::string($config['base_url'] ?? null) ?? 'https://e3len.vodafone.com.eg/web2sms/sms/submit',
-            allowInternational: (bool) ($config['allow_international'] ?? false),
+            // filter_var, not (bool): a resolver reading a database may hand over "false" or "0".
+            allowInternational: filter_var($config['allow_international'] ?? false, FILTER_VALIDATE_BOOLEAN),
             maxSegments: $maxSegments === null ? null : max(1, (int) $maxSegments),
             timeout: max(1, (int) ($http['timeout'] ?? 15)),
             connectTimeout: max(1, (int) ($http['connect_timeout'] ?? 5)),
@@ -196,6 +197,10 @@ final class Account
             throw new ConfigurationException("Vodafone SMS account [{$account}]: senders must be a list or an alias => name map.");
         }
 
+        // A list names its senders; anything else maps aliases to names. PHP
+        // turns a numeric alias such as '2020' into an int key, so the key
+        // type alone cannot tell the two apart.
+        $isList = array_is_list($senders);
         $map = [];
 
         foreach ($senders as $alias => $name) {
@@ -205,7 +210,7 @@ final class Account
                 continue;
             }
 
-            $map[is_int($alias) ? $name : trim($alias)] = $name;
+            $map[$isList ? $name : trim((string) $alias)] = $name;
         }
 
         // An alias spelled like another entry's sender name is ambiguous:
@@ -224,6 +229,20 @@ final class Account
         }
 
         return $map;
+    }
+
+    /**
+     * A password or secret is kept exactly as given: trimming would sign
+     * with a different key than the one Vodafone holds. Only a blank value
+     * counts as missing.
+     */
+    private static function credential(mixed $value): ?string
+    {
+        if (is_int($value)) {
+            $value = (string) $value;
+        }
+
+        return is_string($value) && trim($value) !== '' ? $value : null;
     }
 
     private static function string(mixed $value): ?string
