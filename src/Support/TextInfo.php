@@ -10,6 +10,10 @@ namespace BiztechEG\VodafoneSms\Support;
  * once split, and each extension character (| ^ € { } [ ] ~ \) counts twice.
  * Anything else, including any Arabic letter, is sent as UTF-16: 70
  * characters in one SMS, 67 per segment once split (an emoji counts twice).
+ *
+ * A two-unit character (an extension character, an emoji) is never split
+ * across two segments, so segments are counted by filling them character by
+ * character, not by dividing the length.
  */
 final class TextInfo
 {
@@ -29,19 +33,21 @@ final class TextInfo
         public readonly int $segments,
         /** Characters one segment holds at this length (160/153 or 70/67). */
         public readonly int $perSegment,
+        private readonly int $left,
     ) {}
 
     public static function analyze(string $text): self
     {
-        $gsmLength = self::gsm7Length($text);
+        $gsm = self::gsm7Costs($text);
 
-        if ($gsmLength !== null) {
-            return self::make(self::ENCODING_GSM7, $gsmLength, 160, 153);
+        if ($gsm !== null) {
+            return self::make(self::ENCODING_GSM7, $gsm, 160, 153);
         }
 
-        $utf16 = mb_convert_encoding($text, 'UTF-16BE', 'UTF-8');
+        // UTF-16 code units: 2 for a character outside the BMP (most emoji).
+        $units = array_map(fn (string $char) => mb_ord($char, 'UTF-8') > 0xFFFF ? 2 : 1, mb_str_split($text));
 
-        return self::make(self::ENCODING_UCS2, intdiv(strlen($utf16), 2), 70, 67);
+        return self::make(self::ENCODING_UCS2, $units, 70, 67);
     }
 
     public function isUnicode(): bool
@@ -54,7 +60,7 @@ final class TextInfo
      */
     public function remaining(): int
     {
-        return $this->segments === 0 ? $this->perSegment : $this->segments * $this->perSegment - $this->length;
+        return $this->left;
     }
 
     /**
@@ -71,29 +77,51 @@ final class TextInfo
         ];
     }
 
-    private static function make(string $encoding, int $length, int $single, int $multi): self
+    /**
+     * @param  list<int>  $costs  units per character
+     */
+    private static function make(string $encoding, array $costs, int $single, int $multi): self
     {
+        $length = array_sum($costs);
+
         if ($length <= $single) {
-            return new self($encoding, $length, $length === 0 ? 0 : 1, $single);
+            return new self($encoding, $length, $length === 0 ? 0 : 1, $single, $single - $length);
         }
 
-        return new self($encoding, $length, (int) ceil($length / $multi), $multi);
+        $segments = 1;
+        $used = 0;
+
+        foreach ($costs as $cost) {
+            if ($used + $cost > $multi) {
+                $segments++;
+                $used = 0;
+            }
+
+            $used += $cost;
+        }
+
+        return new self($encoding, $length, $segments, $multi, $multi - $used);
     }
 
-    private static function gsm7Length(string $text): ?int
+    /**
+     * Septets per character, or null when a character is not in GSM 03.38.
+     *
+     * @return list<int>|null
+     */
+    private static function gsm7Costs(string $text): ?array
     {
-        $length = 0;
+        $costs = [];
 
         foreach (mb_str_split($text) as $char) {
             if (str_contains(self::GSM7_BASIC, $char)) {
-                $length++;
+                $costs[] = 1;
             } elseif (str_contains(self::GSM7_EXTENSION, $char)) {
-                $length += 2;
+                $costs[] = 2;
             } else {
                 return null;
             }
         }
 
-        return $length;
+        return $costs;
     }
 }

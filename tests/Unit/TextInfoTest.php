@@ -63,4 +63,30 @@ final class TextInfoTest extends TestCase
     {
         $this->assertSame(0, TextInfo::analyze('')->segments);
     }
+
+    public function test_an_extension_character_is_not_split_across_segments(): void
+    {
+        // 152 + 2 septets do not fit the 153 of the first segment, so '{' opens the second.
+        $info = TextInfo::analyze(str_repeat('a', 152).'{'.str_repeat('b', 152));
+
+        $this->assertSame(306, $info->length);
+        $this->assertSame(3, $info->segments);
+        $this->assertSame(152, $info->remaining());
+    }
+
+    public function test_an_emoji_is_not_split_across_segments(): void
+    {
+        $info = TextInfo::analyze(str_repeat('ب', 66).'😀'.str_repeat('ب', 66));
+
+        $this->assertSame(134, $info->length);
+        $this->assertSame(3, $info->segments);
+    }
+
+    public function test_remaining_counts_the_last_segment(): void
+    {
+        $this->assertSame(145, TextInfo::analyze(str_repeat('a', 161))->remaining());
+        $this->assertSame(0, TextInfo::analyze(str_repeat('a', 306))->remaining());
+        $this->assertSame(160, TextInfo::analyze('')->remaining());
+        $this->assertSame(67, TextInfo::analyze('كود')->remaining());
+    }
 }
