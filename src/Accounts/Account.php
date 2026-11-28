@@ -25,7 +25,8 @@ final class Account
     private readonly ?Secret $secret;
 
     /**
-     * @param  array<string, string>  $senders  alias => sender name (a plain list uses the name as its own alias)
+     * @param  array<string, string>  $senders  alias => sender name (fromArray() turns a plain list into name => name).
+     *                                          An alias spelled like another entry's sender name is refused.
      */
     public function __construct(
         public readonly string $name,
@@ -52,6 +53,8 @@ final class Account
         if (! str_starts_with(strtolower($baseUrl), 'https://')) {
             throw new ConfigurationException("Vodafone SMS account [{$name}]: base_url must use https.");
         }
+
+        self::assertUnambiguous($name, $senders);
     }
 
     /**
@@ -213,13 +216,23 @@ final class Account
             $map[$isList ? $name : trim((string) $alias)] = $name;
         }
 
-        // An alias spelled like another entry's sender name is ambiguous:
-        // "b" could mean the sender b or the alias b. Refuse the map rather
-        // than guess, so a message never goes out under the wrong name.
-        foreach ($map as $alias => $name) {
+        return $map;
+    }
+
+    /**
+     * An alias spelled like another entry's sender name is ambiguous: "b"
+     * could mean the sender b or the alias b. Refuse the map rather than
+     * guess, so a message never goes out under the wrong name. Checked in
+     * the constructor, so an Account built directly cannot skip it.
+     *
+     * @param  array<array-key, string>  $senders
+     */
+    private static function assertUnambiguous(string $account, array $senders): void
+    {
+        foreach ($senders as $alias => $name) {
             $alias = (string) $alias;
 
-            if ($alias !== $name && in_array($alias, $map, true)) {
+            if ($alias !== $name && in_array($alias, $senders, true)) {
                 throw new ConfigurationException(sprintf(
                     'Vodafone SMS account [%s]: the alias [%s] is also a sender name in the list; rename the alias.',
                     $account,
@@ -227,8 +240,6 @@ final class Account
                 ));
             }
         }
-
-        return $map;
     }
 
     /**

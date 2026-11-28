@@ -205,4 +205,16 @@ final class AccountsTest extends TestCase
         $this->assertSame('Brand', $account->resolveSender('2020'));
         $this->assertSame(['A' => 'A', 'B' => 'B'], VodafoneSms::using(['senders' => ['A', 'B']])->account()->senders);
     }
+
+    public function test_an_account_built_directly_refuses_an_ambiguous_alias(): void
+    {
+        $this->assertRaises(
+            fn () => new Account('main', 'id', 'pass', 'secret', ['a' => 'b', 'b' => 'c']),
+            ConfigurationException::class,
+            'the alias [b] is also a sender name',
+        );
+
+        $account = new Account('main', 'id', 'pass', 'secret', ['otp' => 'Brand', 'Brand' => 'Brand']);
+        $this->assertSame('Brand', $account->resolveSender('otp'));
+    }
 }
