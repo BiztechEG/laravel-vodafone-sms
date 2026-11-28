@@ -13,13 +13,21 @@ All notable changes to this package are documented here. The format follows
   with aliases and a default sender, and a sender not in the list is refused.
 - `send()`, `sendMany()` (notification, capped by `notification.max_messages`), `campaign()` (chunked at 1000, with
   dedupe and invalid-number reporting), `submit()` and `prepare()`.
+- A campaign stops sending after an error every later chunk would repeat (authentication, account or interface, 9001,
+  an unknown code), a `SUSPENDED` answer, a chunk the rate limit refused, or a transport error.
+  `CampaignResult::unsent()` lists what can be sent again.
 - Egyptian number normalization, Arabic-Indic digits included; international numbers when allowed.
 - GSM 03.38 / UCS-2 segment counting (`TextInfo`) and a `max_segments` guard.
 - Results with per-message statuses, exceptions by kind, and an `ErrorCode` enum with descriptions, hints and
   categories.
-- Events: `SmsSubmitted`, `SmsRequestRejected`, `AccountSuspended`.
-- The `vodafone-sms` notification channel and `VodafoneSmsMessage`.
-- `VodafoneSms::fake()` with assertions and scripted answers.
+- Events: `SmsSubmitted`, `SmsRequestRejected`, `AccountSuspended`. Queued listeners get them without SMS texts, and
+  a listener that throws is reported without failing the send.
+- The `vodafone-sms` notification channel and `VodafoneSmsMessage`. A message Vodafone did not submit throws
+  `MessageNotSubmittedException`, so a queued notification is retried.
+- `VodafoneSms::fake()` with assertions (on `SUBMITTED` messages), `attempted()`, scripted answers and an optional
+  credentials check.
 - The `log` driver for machines outside Vodafone's IP whitelist.
 - `vodafone-sms:doctor` and `vodafone-sms:send` (with `--dry-run`).
-- A metadata-only logger, a private HTTP client and redacted credentials.
+- A metadata-only logger, a private HTTP client that follows no redirects, credentials that no dump or serialization
+  shows, and a `SubmitResult` whose JSON carries no text and masked numbers.
+- Config, events and the driver are read when used, not captured when the manager is first resolved.
