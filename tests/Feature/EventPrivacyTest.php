@@ -10,6 +10,8 @@ use BiztechEG\VodafoneSms\Events\SmsRequestRejected;
 use BiztechEG\VodafoneSms\Events\SmsSubmitted;
 use BiztechEG\VodafoneSms\Exceptions\MessageNotSubmittedException;
 use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
+use BiztechEG\VodafoneSms\Exceptions\TransportException;
+use BiztechEG\VodafoneSms\Exceptions\UnknownOutcomeException;
 use BiztechEG\VodafoneSms\Exceptions\VodafoneSmsException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
@@ -138,6 +140,41 @@ final class EventPrivacyTest extends TestCase
             $this->assertStringNotContainsString('201012345678', $e->getMessage(), $e::class);
             $this->assertStringNotContainsString('4821', serialize($e->result), $e::class);
         }
+    }
+
+    public function test_a_raw_status_is_quoted_only_when_it_looks_like_one(): void
+    {
+        $answers = [
+            '<SubmitSMSResponse><ResultStatus>OTP_MARKER 201012345678</ResultStatus></SubmitSMSResponse>' => UnknownOutcomeException::class,
+            '<SubmitSMSResponse><ResultStatus>OTP_MARKER 201012345678</ResultStatus><Description>9023</Description></SubmitSMSResponse>' => RequestRejectedException::class,
+        ];
+
+        foreach ($answers as $xml => $class) {
+            $this->app->forgetInstance('vodafone-sms.http');
+            $this->fakeVodafoneHttp($xml);
+
+            $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), $class);
+            $this->assertStringNotContainsString('OTP_MARKER', $e->getMessage());
+            $this->assertStringNotContainsString('201012345678', $e->getMessage());
+        }
+
+        $this->app->forgetInstance('vodafone-sms.http');
+        $this->fakeVodafoneHttp('<SubmitSMSResponse><ResultStatus>NEW_STATUS</ResultStatus></SubmitSMSResponse>');
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), UnknownOutcomeException::class, '(NEW_STATUS)');
+    }
+
+    public function test_a_campaign_json_gives_a_chunk_error_as_class_and_codes_only(): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', 1);
+        VodafoneSms::fake()
+            ->rejectNext(ErrorCode::InvalidMsisdn)
+            ->throwNext(new TransportException('custom transport says OTP_MARKER 201012345678', 504));
+
+        $data = json_decode((string) json_encode(VodafoneSms::campaign(['01000000001', '01000000002'], 'x')), true);
+
+        $this->assertSame(['type' => RequestRejectedException::class, 'code' => 9023, 'http_status' => null], $data['chunks'][0]['error']);
+        $this->assertSame(['type' => TransportException::class, 'code' => null, 'http_status' => 504], $data['chunks'][1]['error']);
+        $this->assertStringNotContainsString('OTP_MARKER', (string) json_encode($data));
     }
 
     private function sendAndCatch(): SubmitResult

@@ -217,7 +217,9 @@ serialized `CampaignResult` keeps each chunk's messages, so `unsent()` still wor
 
 Do not queue or cache the exceptions themselves. Like any PHP exception, their trace holds every call's arguments,
 the SMS text included, unless `zend.exception_ignore_args` is `On` (the `php.ini-production` default). Queue
-`$e->result` or `$e->getMessage()` instead: neither carries a text.
+`$e->result` instead: it carries no text. The package's own messages carry no text or full number either (a raw
+status is quoted only when it looks like one), but a custom transport's `TransportException` says whatever that
+transport wrote, so `CampaignResult`'s JSON gives each chunk error's class and codes, not its message.
 
 ## Testing
 

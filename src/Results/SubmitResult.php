@@ -70,6 +70,19 @@ final class SubmitResult implements JsonSerializable
             || ($this->status === ResultStatus::Unknown && $this->answeredPerMessage);
     }
 
+    /**
+     * The raw ResultStatus fit to quote in a message or a log: only when it
+     * looks like a status (capital letters and underscores, as Vodafone's
+     * are). Anything else is not repeated, since it could be anything, an
+     * echoed text or number included.
+     */
+    public function quotableRawStatus(): ?string
+    {
+        return $this->rawStatus !== null && preg_match('/^[A-Z][A-Z_]{0,39}$/', $this->rawStatus) === 1
+            ? $this->rawStatus
+            : null;
+    }
+
     public function outcomeUnknown(): bool
     {
         return $this->status === ResultStatus::Unknown && ! $this->answeredPerMessage && $this->rawCode === null;

@@ -16,7 +16,7 @@ class UnknownOutcomeException extends TransportException
     {
         parent::__construct(sprintf(
             'Vodafone SMS answered a status this package does not know (%s) and nothing else: the messages may have been sent.',
-            preg_replace('/[^A-Za-z0-9_ .-]/', '?', (string) $result->rawStatus),
+            $result->quotableRawStatus() ?? 'not shown: it does not look like a status',
         ));
     }
 }

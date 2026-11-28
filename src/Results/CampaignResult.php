@@ -3,6 +3,8 @@
 namespace BiztechEG\VodafoneSms\Results;
 
 use BiztechEG\VodafoneSms\Data\SmsMessage;
+use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
+use BiztechEG\VodafoneSms\Exceptions\TransportException;
 use BiztechEG\VodafoneSms\Support\Msisdn;
 use JsonSerializable;
 use Throwable;
@@ -19,7 +21,8 @@ use Throwable;
  * Call throw() to turn the first error into an exception.
  *
  * json_encode() gives metadata only (counts, masked numbers, no texts), for a
- * log or a recorder. serialize() keeps each chunk's messages, texts included,
+ * log or a recorder. A chunk's error appears as its class and codes, never
+ * its message: a custom transport may put anything there. serialize() keeps each chunk's messages, texts included,
  * so unsent() still works when the result is queued for a later resend; the
  * per-chunk SubmitResults lose their texts as they always do.
  */
@@ -150,7 +153,7 @@ final class CampaignResult implements JsonSerializable
     }
 
     /**
-     * @return array{account: string, total: int, submitted: int, duplicates: int, invalid: list<array{to: string, reason: string}>, chunks: list<array{index: int, count: int, reference: string|null, skipped: bool, error: array{type: string, message: string}|null, result: SubmitResult|null}>}
+     * @return array{account: string, total: int, submitted: int, duplicates: int, invalid: list<array{to: string, reason: string}>, chunks: list<array{index: int, count: int, reference: string|null, skipped: bool, error: array{type: string, code: int|null, http_status: int|null}|null, result: SubmitResult|null}>}
      */
     public function jsonSerialize(): array
     {
@@ -168,7 +171,11 @@ final class CampaignResult implements JsonSerializable
                 'count' => $chunk->submission->count(),
                 'reference' => $chunk->submission->reference,
                 'skipped' => $chunk->skipped,
-                'error' => $chunk->error === null ? null : ['type' => $chunk->error::class, 'message' => $chunk->error->getMessage()],
+                'error' => $chunk->error === null ? null : [
+                    'type' => $chunk->error::class,
+                    'code' => $chunk->error instanceof RequestRejectedException ? $chunk->error->result->rawCode : null,
+                    'http_status' => $chunk->error instanceof TransportException ? $chunk->error->httpStatus : null,
+                ],
                 'result' => $chunk->result,
             ], $this->chunks),
         ];

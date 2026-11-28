@@ -396,7 +396,7 @@ final class GatewayTest extends TestCase
 
         $json = (string) json_encode(VodafoneSms::campaign(['01012345678'], 'OTP_MARKER'));
 
-        $this->assertStringContainsString(TransferException::class, stripslashes($json));
+        $this->assertSame(TransportException::class, json_decode($json, true)['chunks'][0]['error']['type']);
         $this->assertStringNotContainsString('OTP_MARKER', $json);
         $this->assertStringNotContainsString('201012345678', $json);
     }

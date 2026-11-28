@@ -39,8 +39,8 @@ class RequestRejectedException extends VodafoneSmsException
     {
         $message = sprintf('Vodafone SMS rejected the request (%s', $result->status->value);
 
-        if ($result->status === ResultStatus::Unknown && $result->rawStatus !== null && $result->rawStatus !== '') {
-            $message .= ': '.preg_replace('/[^A-Za-z0-9_ .-]/', '?', $result->rawStatus);
+        if ($result->status === ResultStatus::Unknown && $result->quotableRawStatus() !== null) {
+            $message .= ': '.$result->quotableRawStatus();
         }
 
         if ($result->rawCode !== null) {
