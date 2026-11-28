@@ -177,7 +177,7 @@ final class GatewayTest extends TestCase
     {
         $this->fakeVodafoneHttp(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
 
-        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'secret code 4821'), TransportException::class, 'timed out');
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'secret code 4821'), TransportException::class, 'cURL error 28');
 
         $this->assertNull($e->getPrevious());
         $this->assertStringNotContainsString('password', $e->getMessage());
@@ -350,22 +350,54 @@ final class GatewayTest extends TestCase
     {
         config()->set('vodafone-sms.accounts.main.password', 'p&ss<1>');
 
+        $leaks = ['p&ss', 'p&amp;ss', 'p%26ss', base64_encode('p&ss<1>'), self::DOC_SECRET, 'OTP_MARKER', '201012345678'];
         $errors = [
-            new TransferException('blew up: <Password>p&amp;ss&lt;1&gt;</Password>, p&ss<1>, p&amp;ss&lt;1&gt;'),
+            new TransferException('blew up: <Password>p&amp;ss&lt;1&gt;</Password>, p&ss<1>, p%26ss%3C1%3E, '.base64_encode('p&ss<1>')),
+            new TransferException('server echoed SMSText=OTP_MARKER ReceiverMSISDN=201012345678'),
             new ConnectionException('cURL error 28 posting p&ss<1> signed with '.self::DOC_SECRET),
+            new ConnectionException('cURL error 56: Recv failure '.self::DOC_SECRET.' OTP_MARKER (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for https://e3len.vodafone.com.eg/'),
         ];
 
         foreach ($errors as $error) {
+            $this->app->forgetInstance('vodafone-sms.http'); // fake() adds stubs; the first would answer every time
             $this->fakeVodafoneHttp(fn () => throw $error);
 
-            $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class);
+            $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'OTP_MARKER'), TransportException::class);
 
             $this->assertNull($e->getPrevious());
-            $this->assertStringNotContainsString('p&ss', $e->getMessage());
-            $this->assertStringNotContainsString('p&amp;ss', $e->getMessage());
-            $this->assertStringNotContainsString(self::DOC_SECRET, $e->getMessage());
-            $this->assertStringContainsString('[redacted]', $e->getMessage());
+            $this->assertStringContainsString($error::class, $e->getMessage());
+
+            foreach ($leaks as $leak) {
+                $this->assertStringNotContainsString($leak, $e->getMessage(), $e->getMessage());
+            }
         }
+
+        $this->assertStringEndsWith('cURL error 56 ('.curl_strerror(56).').', $e->getMessage(), "libcurl's own words, none of the message's");
+    }
+
+    public function test_a_libcurl_error_keeps_its_code(): void
+    {
+        $this->fakeVodafoneHttp(fn () => throw new ConnectionException(
+            'cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for https://e3len.vodafone.com.eg/web2sms/sms/submit/Notification'
+        ));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class);
+
+        $this->assertSame(
+            'Could not reach Vodafone SMS ('.ConnectionException::class.'): cURL error 28 ('.curl_strerror(28).').',
+            $e->getMessage(),
+        );
+    }
+
+    public function test_a_campaign_json_carries_no_text_from_a_client_error(): void
+    {
+        $this->fakeVodafoneHttp(fn () => throw new TransferException('server echoed SMSText=OTP_MARKER ReceiverMSISDN=201012345678'));
+
+        $json = (string) json_encode(VodafoneSms::campaign(['01012345678'], 'OTP_MARKER'));
+
+        $this->assertStringContainsString(TransferException::class, stripslashes($json));
+        $this->assertStringNotContainsString('OTP_MARKER', $json);
+        $this->assertStringNotContainsString('201012345678', $json);
     }
 
     public function test_a_bug_is_not_hidden_as_a_transport_error(): void

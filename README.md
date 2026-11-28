@@ -111,7 +111,7 @@ not go out (skipped, refused, or `FAILED_TO_SUBMITTED`), ready to send again lat
 | A message is invalid (number, empty or too long text, unknown sender) | `InvalidMessageException` (`SenderNotAllowedException` for a sender); nothing sent |
 | A setting is missing (secret, default sender, unknown account) | `ConfigurationException`; nothing sent |
 | Vodafone refused the whole request | `RequestRejectedException` with `errorCode()` (an `ErrorCode` enum with `description()`, `hint()` and `category()`). Bad credentials, Secure Hash or IP give its subclass `AuthenticationException` |
-| No usable answer (network, timeout, HTTP error, not XML) | `TransportException`; the message **may** have been sent. It is not chained, and credentials are cut out of its message. Other errors (a bug, `Http::preventStrayRequests()` in a test) are thrown as they are |
+| No usable answer (network, timeout, HTTP error, not XML) | `TransportException`; the message **may** have been sent. It is not chained, and its message names only the client's exception class and the libcurl error (`cURL error 28 (Timeout was reached)`), never the client's own words, which may quote the request. Other errors (a bug, `Http::preventStrayRequests()` in a test) are thrown as they are |
 | Vodafone answered a status this version does not know, with no per-message status and no error code | `UnknownOutcomeException`, a `TransportException`: the message **may** have been sent |
 | Vodafone accepted the request | a `SubmitResult`: `messages` holds each message's `SmsStatus` (`Submitted`, `FailedToSubmit` (rate limit, retry later), `Suspended`, `Invalid`) |
 

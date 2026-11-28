@@ -29,10 +29,13 @@ use Illuminate\Http\Client\HttpClientException;
  * whatever address the answer names.
  *
  * Only the HTTP client's own errors become a TransportException, never
- * chained (the previous exception carries the request, body included) and
- * with the credentials cut out of the message. Anything else, such as a
- * TypeError or Http::preventStrayRequests() in a test, is a bug to see and
- * is thrown as it is.
+ * chained (the previous exception carries the request, body included). Its
+ * message names the client's exception class and, when there is one, the
+ * libcurl error code with libcurl's own name for it ("cURL error 28
+ * (Timeout was reached)"), and nothing else: a client's message may quote
+ * the request, and no list of encodings to scrub could be complete. Anything else, such as a TypeError or
+ * Http::preventStrayRequests() in a test, is a bug to see and is thrown as
+ * it is.
  */
 final class HttpTransport implements Transport
 {
@@ -55,9 +58,9 @@ final class HttpTransport implements Transport
                 ->withBody($body, 'application/xml; charset=UTF-8')
                 ->post($endpoint->url($account->baseUrl));
         } catch (ConnectionException $e) {
-            throw new TransportException('Could not reach Vodafone SMS: '.self::safeMessage($e, [$password, $account->secret(), $hash]));
+            throw new TransportException(self::describe('Could not reach Vodafone SMS', $e));
         } catch (HttpClientException|GuzzleException $e) {
-            throw new TransportException('Vodafone SMS request failed ('.$e::class.'): '.self::safeMessage($e, [$password, $account->secret(), $hash]));
+            throw new TransportException(self::describe('Vodafone SMS request failed', $e));
         }
 
         try {
@@ -72,25 +75,21 @@ final class HttpTransport implements Transport
     }
 
     /**
-     * The first line of a client error, with every credential (as given and
-     * XML-escaped) and any <Password> or <SecureHash> element taken out.
-     *
-     * @param  list<string>  $secrets
+     * "<what> (<exception class>): cURL error N (<libcurl's name for N>)."
+     * Only the number is read from the client's message; the words come from
+     * curl_strerror(), so nothing of the request can reach them.
      */
-    private static function safeMessage(\Throwable $e, array $secrets): string
+    private static function describe(string $what, \Throwable $e): string
     {
-        $message = $e->getMessage();
-        $message = strtok($message, "\n") ?: $message;
-        $message = (string) preg_replace('~<(Password|SecureHash)>.*?(</\1>|$)~', '<$1>[redacted]</$1>', $message);
+        $message = $what.' ('.$e::class.')';
 
-        foreach ($secrets as $secret) {
-            if ($secret === '') {
-                continue;
-            }
-
-            $message = str_replace([$secret, htmlspecialchars($secret, ENT_XML1 | ENT_QUOTES)], '[redacted]', $message);
+        if (! preg_match('/cURL error (\d{1,3}):/', $e->getMessage(), $match)) {
+            return $message.'.';
         }
 
-        return mb_substr($message, 0, 200);
+        $code = (int) $match[1];
+        $name = function_exists('curl_strerror') ? curl_strerror($code) : null;
+
+        return $message.': cURL error '.$code.($name === null || $name === '' ? '' : ' ('.$name.')').'.';
     }
 }
