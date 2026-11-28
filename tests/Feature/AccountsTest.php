@@ -139,4 +139,21 @@ final class AccountsTest extends TestCase
     {
         $this->assertRaises(fn () => serialize(VodafoneSms::account('second')->account()), \LogicException::class, 'cannot be serialized');
     }
+
+    public function test_an_alias_spelled_like_another_sender_name_is_refused(): void
+    {
+        $this->assertRaises(
+            fn () => VodafoneSms::using(['senders' => ['a' => 'b', 'b' => 'c']]),
+            ConfigurationException::class,
+            'the alias [b] is also a sender name',
+        );
+    }
+
+    public function test_an_alias_equal_to_its_own_name_is_fine(): void
+    {
+        $account = VodafoneSms::using(['senders' => ['Brand' => 'Brand', 'otp' => 'Brand']])->account();
+
+        $this->assertSame('Brand', $account->resolveSender('Brand'));
+        $this->assertSame('Brand', $account->resolveSender('otp'));
+    }
 }

@@ -38,10 +38,8 @@ final class SendCommand extends Command
                 $gateway = $gateway->sender((string) $this->stringOption('sender'));
             }
 
-            $submission = $gateway->prepare(
-                [SmsMessage::make((string) $this->argument('to'), (string) $this->argument('text'))],
-                $this->stringOption('reference'),
-            );
+            $input = SmsMessage::make((string) $this->argument('to'), (string) $this->argument('text'));
+            $submission = $gateway->prepare([$input], $this->stringOption('reference'));
         } catch (VodafoneSmsException $e) {
             $this->error($e->getMessage());
 
@@ -78,7 +76,9 @@ final class SendCommand extends Command
         }
 
         try {
-            $result = $gateway->submit($endpoint, $submission->messages, $submission->reference);
+            // The input, not the prepared copy: preparing a prepared message
+            // would resolve its sender a second time.
+            $result = $gateway->submit($endpoint, [$input], $submission->reference);
         } catch (VodafoneSmsException $e) {
             $this->error($e->getMessage());
 

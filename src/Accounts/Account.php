@@ -208,6 +208,21 @@ final class Account
             $map[is_int($alias) ? $name : trim($alias)] = $name;
         }
 
+        // An alias spelled like another entry's sender name is ambiguous:
+        // "b" could mean the sender b or the alias b. Refuse the map rather
+        // than guess, so a message never goes out under the wrong name.
+        foreach ($map as $alias => $name) {
+            $alias = (string) $alias;
+
+            if ($alias !== $name && in_array($alias, $map, true)) {
+                throw new ConfigurationException(sprintf(
+                    'Vodafone SMS account [%s]: the alias [%s] is also a sender name in the list; rename the alias.',
+                    $account,
+                    $alias,
+                ));
+            }
+        }
+
         return $map;
     }
 
