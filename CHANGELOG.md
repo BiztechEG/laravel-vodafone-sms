@@ -19,15 +19,19 @@ All notable changes to this package are documented here. The format follows
 - Egyptian number normalization, Arabic-Indic digits included; international numbers when allowed.
 - GSM 03.38 / UCS-2 segment counting (`TextInfo`) and a `max_segments` guard.
 - Results with per-message statuses, exceptions by kind, and an `ErrorCode` enum with descriptions, hints and
-  categories.
+  categories. A status this version does not know, with nothing else in the answer, is an `UnknownOutcomeException`
+  (a `TransportException`: it may have been sent), never a rejection.
 - Events: `SmsSubmitted`, `SmsRequestRejected`, `AccountSuspended`. Queued listeners get them without SMS texts, and
-  a listener that throws is reported without failing the send.
+  a listener that throws is reported without failing the send (a throwing log channel or exception handler cannot
+  fail it either).
 - The `vodafone-sms` notification channel and `VodafoneSmsMessage`. A message Vodafone did not submit throws
   `MessageNotSubmittedException`, so a queued notification is retried.
-- `VodafoneSms::fake()` with assertions (on `SUBMITTED` messages), `attempted()`, scripted answers and an optional
-  credentials check.
+- `VodafoneSms::fake()` with assertions (on `SUBMITTED` messages), `attempted()` (every message that reached it, with
+  `SentSms::$accepted`), scripted answers and an optional credentials check.
 - The `log` driver for machines outside Vodafone's IP whitelist.
 - `vodafone-sms:doctor` and `vodafone-sms:send` (with `--dry-run`).
 - A metadata-only logger, a private HTTP client that follows no redirects, credentials that no dump or serialization
-  shows, and a `SubmitResult` whose JSON carries no text and masked numbers.
-- Config, events and the driver are read when used, not captured when the manager is first resolved.
+  shows, client errors with the credentials cut out (other errors are thrown as they are), a `SubmitResult` that
+  never serializes a text, and `SubmitResult` and `CampaignResult` JSON with no text and masked numbers.
+- Config, events, options, the log channel and the driver are read when used, not captured when the manager or a
+  gateway is made.
