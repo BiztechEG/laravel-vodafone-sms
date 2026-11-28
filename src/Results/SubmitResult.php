@@ -25,9 +25,10 @@ use JsonSerializable;
  * json_encode() gives metadata only (masked numbers, no texts), so a result
  * that reaches a log or a recorder such as Telescope leaks no OTP.
  * serialize() blanks every SMS text, so a result never carries one into a
- * queue, a cache or a session: not in an event for a queued listener, not in
- * a RequestRejectedException or MessageNotSubmittedException. In-process
- * code sees the texts.
+ * queue, a cache or a session, in an event for a queued listener included.
+ * In-process code sees the texts. An exception that holds a result is another
+ * matter: its PHP trace may hold the text as a call argument (see
+ * VodafoneSmsException), so queue $e->result, not $e.
  */
 final class SubmitResult implements JsonSerializable
 {

@@ -3,12 +3,14 @@
 namespace BiztechEG\VodafoneSms\Tests\Feature;
 
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
 use BiztechEG\VodafoneSms\Events\AccountSuspended;
 use BiztechEG\VodafoneSms\Events\SmsRequestRejected;
 use BiztechEG\VodafoneSms\Events\SmsSubmitted;
 use BiztechEG\VodafoneSms\Exceptions\MessageNotSubmittedException;
 use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
+use BiztechEG\VodafoneSms\Exceptions\VodafoneSmsException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
 use BiztechEG\VodafoneSms\Tests\TestCase;
@@ -109,6 +111,33 @@ final class EventPrivacyTest extends TestCase
         $this->assertCount(1, $unsent);
         $this->assertSame('201000000002', $unsent[0]->to);
         $this->assertSame('Sale 4821', $unsent[0]->text);
+    }
+
+    public function test_what_the_docs_say_to_queue_instead_of_an_exception_carries_no_text(): void
+    {
+        $fake = VodafoneSms::fake();
+        $fake->rejectNext(ErrorCode::InvalidMsisdn)
+            ->respondUsing(fn ($a, $e, $s) => new SubmitResult($a->name, $e, $s, ResultStatus::Unknown, rawStatus: 'PENDING'))
+            ->nextStatuses(SmsStatus::FailedToSubmit);
+
+        $caught = [];
+
+        foreach ([1, 2] as $ignored) {
+            try {
+                VodafoneSms::send('01012345678', 'Your code is 4821');
+            } catch (VodafoneSmsException $e) {
+                $caught[] = $e;
+            }
+        }
+
+        $caught[] = new MessageNotSubmittedException(VodafoneSms::send('01012345678', 'Your code is 4821'));
+        $this->assertCount(3, $caught);
+
+        foreach ($caught as $e) {
+            $this->assertStringNotContainsString('4821', $e->getMessage(), $e::class);
+            $this->assertStringNotContainsString('201012345678', $e->getMessage(), $e::class);
+            $this->assertStringNotContainsString('4821', serialize($e->result), $e::class);
+        }
     }
 
     private function sendAndCatch(): SubmitResult

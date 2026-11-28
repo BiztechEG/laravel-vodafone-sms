@@ -211,10 +211,13 @@ ignored for the same reason; `vodafone-sms:doctor` reports a `log_channel` that 
 
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
 A listener in the same process sees the SMS texts. A `SubmitResult` blanks every text when it is serialized, so an
-OTP never sits in the jobs table, a cache or a session (a queued listener, or a rejection exception you queue, gets
-it without texts), and `json_encode()` of a result or a `CampaignResult` (what Telescope and Monolog record) gives
-metadata only, with masked numbers. A serialized `CampaignResult` keeps each chunk's messages, so `unsent()` still
-works after a queue.
+OTP never sits in the jobs table, a cache or a session (a queued listener gets it without texts), and `json_encode()`
+of a result or a `CampaignResult` (what Telescope and Monolog record) gives metadata only, with masked numbers. A
+serialized `CampaignResult` keeps each chunk's messages, so `unsent()` still works after a queue.
+
+Do not queue or cache the exceptions themselves. Like any PHP exception, their trace holds every call's arguments,
+the SMS text included, unless `zend.exception_ignore_args` is `On` (the `php.ini-production` default). Queue
+`$e->result` or `$e->getMessage()` instead: neither carries a text.
 
 ## Testing
 
