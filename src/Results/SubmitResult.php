@@ -71,16 +71,14 @@ final class SubmitResult implements JsonSerializable
     }
 
     /**
-     * The raw ResultStatus fit to quote in a message or a log: only when it
-     * looks like a status (capital letters and underscores, as Vodafone's
-     * are). Anything else is not repeated, since it could be anything, an
-     * echoed text or number included.
+     * The code as the package quotes it in a message, a log line or JSON: a
+     * code this version knows, 'unknown' for any other <Description> digits
+     * (they could be an echoed number), null for none. The raw status and
+     * code are never quoted: read $rawStatus and $rawCode on the result.
      */
-    public function quotableRawStatus(): ?string
+    public function quotableCode(): int|string|null
     {
-        return $this->rawStatus !== null && preg_match('/^[A-Z][A-Z_]{0,39}$/', $this->rawStatus) === 1
-            ? $this->rawStatus
-            : null;
+        return $this->errorCode->value ?? ($this->rawCode === null ? null : 'unknown');
     }
 
     public function outcomeUnknown(): bool
@@ -203,7 +201,7 @@ final class SubmitResult implements JsonSerializable
     }
 
     /**
-     * @return array{account: string, endpoint: string, status: string, code: int|null, reference: string|null, count: int, submitted: int, messages: list<array{to: string, sender: string|null, status: string}>}
+     * @return array{account: string, endpoint: string, status: string, code: int|string|null, reference: string|null, count: int, submitted: int, messages: list<array{to: string, sender: string|null, status: string}>}
      */
     public function jsonSerialize(): array
     {
@@ -211,7 +209,7 @@ final class SubmitResult implements JsonSerializable
             'account' => $this->account,
             'endpoint' => $this->endpoint->value,
             'status' => $this->status->value,
-            'code' => $this->rawCode,
+            'code' => $this->quotableCode(),
             'reference' => $this->submission->reference,
             'count' => count($this->messages),
             'submitted' => $this->submittedCount(),

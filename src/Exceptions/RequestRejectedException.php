@@ -15,7 +15,7 @@ class RequestRejectedException extends VodafoneSmsException
 {
     public function __construct(public readonly SubmitResult $result)
     {
-        parent::__construct(self::describe($result), $result->rawCode ?? 0);
+        parent::__construct(self::describe($result), $result->errorCode->value ?? 0);
     }
 
     public static function for(SubmitResult $result): self
@@ -39,12 +39,8 @@ class RequestRejectedException extends VodafoneSmsException
     {
         $message = sprintf('Vodafone SMS rejected the request (%s', $result->status->value);
 
-        if ($result->status === ResultStatus::Unknown && $result->quotableRawStatus() !== null) {
-            $message .= ': '.$result->quotableRawStatus();
-        }
-
-        if ($result->rawCode !== null) {
-            $message .= ' '.$result->rawCode;
+        if ($result->quotableCode() !== null) {
+            $message .= ' '.$result->quotableCode();
         }
 
         $message .= ')';

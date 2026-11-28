@@ -463,7 +463,7 @@ final class GatewayTest extends TestCase
         $this->fakeVodafoneHttp('<SubmitSMSResponse><ResultStatus>PENDING</ResultStatus></SubmitSMSResponse>');
         Event::fake([SmsRequestRejected::class]);
 
-        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), UnknownOutcomeException::class, 'PENDING');
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), UnknownOutcomeException::class, 'may have been sent');
 
         $this->assertInstanceOf(TransportException::class, $e);
         $this->assertSame('PENDING', $e->result->rawStatus);

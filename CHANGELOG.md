@@ -33,6 +33,7 @@ All notable changes to this package are documented here. The format follows
   (with `--dry-run`).
 - A metadata-only logger, a private HTTP client that follows no redirects, credentials that no dump or serialization
   shows, client errors reduced to their class and libcurl code (other errors are thrown as they are), a `SubmitResult` that
-  never serializes a text, and `SubmitResult` and `CampaignResult` JSON with no text and masked numbers.
+  never serializes a text, and `SubmitResult` and `CampaignResult` JSON with no text and masked numbers. Messages, log
+  lines and JSON quote a status and an error code only when this version knows them, never a raw value from the answer.
 - Config, events, options, the log channel and the driver are read when used, not captured when the manager or a
   gateway is made.

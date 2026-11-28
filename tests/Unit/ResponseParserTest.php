@@ -115,7 +115,12 @@ XML;
         $this->assertSame('NEW_THING', $result->rawStatus);
         $this->assertFalse($result->accepted());
         $this->assertFalse($result->outcomeUnknown(), 'an error code says it was refused');
-        $this->assertStringContainsString('UNKNOWN: NEW_THING 9999', RequestRejectedException::for($result)->getMessage());
+        $e = RequestRejectedException::for($result);
+        $this->assertStringContainsString('(UNKNOWN unknown)', $e->getMessage());
+        $this->assertStringNotContainsString('NEW_THING', $e->getMessage());
+        $this->assertStringNotContainsString('9999', $e->getMessage());
+        $this->assertSame(0, $e->getCode());
+        $this->assertSame('unknown', $result->jsonSerialize()['code']);
     }
 
     public function test_an_unknown_result_status_with_message_statuses_is_accepted(): void

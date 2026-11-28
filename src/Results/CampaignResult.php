@@ -153,7 +153,7 @@ final class CampaignResult implements JsonSerializable
     }
 
     /**
-     * @return array{account: string, total: int, submitted: int, duplicates: int, invalid: list<array{to: string, reason: string}>, chunks: list<array{index: int, count: int, reference: string|null, skipped: bool, error: array{type: string, code: int|null, http_status: int|null}|null, result: SubmitResult|null}>}
+     * @return array{account: string, total: int, submitted: int, duplicates: int, invalid: list<array{to: string, reason: string}>, chunks: list<array{index: int, count: int, reference: string|null, skipped: bool, error: array{type: string, code: int|string|null, http_status: int|null}|null, result: SubmitResult|null}>}
      */
     public function jsonSerialize(): array
     {
@@ -173,7 +173,7 @@ final class CampaignResult implements JsonSerializable
                 'skipped' => $chunk->skipped,
                 'error' => $chunk->error === null ? null : [
                     'type' => $chunk->error::class,
-                    'code' => $chunk->error instanceof RequestRejectedException ? $chunk->error->result->rawCode : null,
+                    'code' => $chunk->error instanceof RequestRejectedException ? $chunk->error->result->quotableCode() : null,
                     'http_status' => $chunk->error instanceof TransportException ? $chunk->error->httpStatus : null,
                 ],
                 'result' => $chunk->result,

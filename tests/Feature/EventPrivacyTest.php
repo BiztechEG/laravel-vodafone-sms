@@ -2,6 +2,7 @@
 
 namespace BiztechEG\VodafoneSms\Tests\Feature;
 
+use BiztechEG\VodafoneSms\Enums\Endpoint;
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
 use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
@@ -14,9 +15,11 @@ use BiztechEG\VodafoneSms\Exceptions\TransportException;
 use BiztechEG\VodafoneSms\Exceptions\UnknownOutcomeException;
 use BiztechEG\VodafoneSms\Exceptions\VodafoneSmsException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
+use BiztechEG\VodafoneSms\Http\ResponseParser;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 
 final class EventPrivacyTest extends TestCase
 {
@@ -142,25 +145,38 @@ final class EventPrivacyTest extends TestCase
         }
     }
 
-    public function test_a_raw_status_is_quoted_only_when_it_looks_like_one(): void
+    public function test_no_raw_status_or_unknown_code_is_quoted(): void
     {
+        config()->set('vodafone-sms.log_channel', 'stack');
         $answers = [
+            '<SubmitSMSResponse><ResultStatus>QWERTY</ResultStatus></SubmitSMSResponse>' => UnknownOutcomeException::class,
             '<SubmitSMSResponse><ResultStatus>OTP_MARKER 201012345678</ResultStatus></SubmitSMSResponse>' => UnknownOutcomeException::class,
-            '<SubmitSMSResponse><ResultStatus>OTP_MARKER 201012345678</ResultStatus><Description>9023</Description></SubmitSMSResponse>' => RequestRejectedException::class,
+            '<SubmitSMSResponse><ResultStatus>QWERTY</ResultStatus><Description>9023</Description></SubmitSMSResponse>' => RequestRejectedException::class,
+            '<SubmitSMSResponse><ResultStatus>INVALID_REQUEST</ResultStatus><Description>201012345678</Description></SubmitSMSResponse>' => RequestRejectedException::class,
         ];
 
         foreach ($answers as $xml => $class) {
             $this->app->forgetInstance('vodafone-sms.http');
             $this->fakeVodafoneHttp($xml);
+            $logged = [];
+            Log::listen(function ($event) use (&$logged) {
+                $logged[] = $event->message.' '.json_encode($event->context);
+            });
 
             $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), $class);
-            $this->assertStringNotContainsString('OTP_MARKER', $e->getMessage());
-            $this->assertStringNotContainsString('201012345678', $e->getMessage());
+            $this->assertNotEmpty($logged, 'the answer was logged');
+            $quoted = $e->getMessage().' '.$e->getCode().' '.json_encode($e->result).' '.implode('
+', $logged);
+
+            foreach (['QWERTY', 'OTP_MARKER', '201012345678'] as $raw) {
+                $this->assertStringNotContainsString($raw, $quoted, $xml);
+            }
         }
 
-        $this->app->forgetInstance('vodafone-sms.http');
-        $this->fakeVodafoneHttp('<SubmitSMSResponse><ResultStatus>NEW_STATUS</ResultStatus></SubmitSMSResponse>');
-        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), UnknownOutcomeException::class, '(NEW_STATUS)');
+        $this->assertSame(9023, (new RequestRejectedException(ResponseParser::parse(
+            '<SubmitSMSResponse><ResultStatus>INVALID_REQUEST</ResultStatus><Description>9023</Description></SubmitSMSResponse>',
+            'main', Endpoint::Notification, $e->result->submission,
+        )))->getCode(), 'a known code is still quoted');
     }
 
     public function test_a_campaign_json_gives_a_chunk_error_as_class_and_codes_only(): void

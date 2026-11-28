@@ -368,7 +368,7 @@ final class Gateway
             throw $e;
         }
 
-        $context += ['status' => $result->status, 'code' => $result->rawCode];
+        $context += ['status' => $result->status, 'code' => $result->quotableCode()];
 
         if ($result->outcomeUnknown()) {
             $this->log()->warning('unknown-outcome', $context);
