@@ -2,6 +2,7 @@
 
 namespace BiztechEG\VodafoneSms\Console;
 
+use BackedEnum;
 use BiztechEG\VodafoneSms\Accounts\Account;
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
 use BiztechEG\VodafoneSms\VodafoneSms;
@@ -9,6 +10,7 @@ use Illuminate\Console\Command;
 use Illuminate\Log\LogManager;
 use Psr\Log\LoggerInterface;
 use Throwable;
+use UnitEnum;
 
 /**
  * Checks the configuration without sending anything or printing a secret.
@@ -166,7 +168,8 @@ final class DoctorCommand extends Command
      *
      * The config is checked first without building anything (every name
      * known, no stack containing itself, each member taken as Laravel takes
-     * it: a logger as it is, a name untrimmed). The channel is then built once,
+     * it: a logger as it is, a name untrimmed, an enum as its value on Laravel
+     * 13, which reads one with enum_value()). The channel is then built once,
      * through LogManager::channel() as a send builds it, so each tap runs once
      * as it does at runtime. LogManager keeps only a channel it built without
      * the fallback, so every channel that build needed, stack members
@@ -230,6 +233,14 @@ final class DoctorCommand extends Command
         foreach ($members as $member) {
             if ($member instanceof LoggerInterface) {
                 continue;
+            }
+
+            if ($member instanceof UnitEnum) {
+                if (version_compare($this->laravel->version(), '13.0.0', '<')) {
+                    return "the stack [{$channel}] has an enum member: Laravel takes an enum as a channel name from 13 on";
+                }
+
+                $member = $member instanceof BackedEnum ? (string) $member->value : $member->name;
             }
 
             if (! is_string($member)) {

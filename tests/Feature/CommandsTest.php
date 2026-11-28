@@ -4,6 +4,7 @@ namespace BiztechEG\VodafoneSms\Tests\Feature;
 
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
+use BiztechEG\VodafoneSms\Tests\Fixtures\LogChannelName;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Support\Facades\Log;
 use Monolog\Handler\NullHandler;
@@ -130,6 +131,16 @@ final class CommandsTest extends TestCase
 
         config()->set('vodafone-sms.log_channel', 'odd');
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('neither a channel name nor a logger')->assertFailed();
+    }
+
+    public function test_doctor_takes_an_enum_stack_member_where_laravel_does(): void
+    {
+        config()->set('logging.channels.enums', ['driver' => 'stack', 'channels' => [LogChannelName::Single]]);
+        config()->set('vodafone-sms.log_channel', 'enums');
+
+        version_compare($this->app->version(), '13.0.0', '>=')
+            ? $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: enums')->assertSuccessful()
+            : $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('Laravel takes an enum as a channel name from 13 on')->assertFailed();
     }
 
     public function test_doctor_accepts_a_log_channel_built_at_runtime(): void
