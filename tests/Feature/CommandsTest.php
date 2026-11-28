@@ -5,6 +5,8 @@ namespace BiztechEG\VodafoneSms\Tests\Feature;
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Tests\TestCase;
+use Illuminate\Support\Facades\Log;
+use Monolog\Handler\NullHandler;
 
 final class CommandsTest extends TestCase
 {
@@ -40,8 +42,32 @@ final class CommandsTest extends TestCase
 
         config()->set('vodafone-sms.log_channel', 'no-such-channel');
         $this->artisan('vodafone-sms:doctor')
-            ->expectsOutputToContain('log_channel [no-such-channel] is not in logging.channels')
+            ->expectsOutputToContain('log_channel [no-such-channel]: [no-such-channel] is not in logging.channels')
             ->assertFailed();
+    }
+
+    public function test_doctor_fails_a_log_channel_laravel_would_replace_with_its_emergency_logger(): void
+    {
+        config()->set('logging.channels.broken', ['driver' => 'does-not-exist']);
+        config()->set('logging.channels.mixed', ['driver' => 'stack', 'channels' => ['single', 'broken']]);
+        config()->set('logging.channels.loop', ['driver' => 'stack', 'channels' => ['loop']]);
+
+        config()->set('vodafone-sms.log_channel', 'broken');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [broken]: [broken] cannot be built')->assertFailed();
+
+        config()->set('vodafone-sms.log_channel', 'mixed');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [mixed]: [broken] cannot be built')->assertFailed();
+
+        config()->set('vodafone-sms.log_channel', 'loop');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('the stack [loop] contains itself')->assertFailed();
+    }
+
+    public function test_doctor_accepts_a_log_channel_built_at_runtime(): void
+    {
+        Log::build(['driver' => 'monolog', 'handler' => NullHandler::class]);
+        config()->set('vodafone-sms.log_channel', 'ondemand');
+
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: ondemand')->assertSuccessful();
     }
 
     public function test_doctor_fails_the_log_driver_in_production(): void

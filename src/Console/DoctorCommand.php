@@ -6,6 +6,7 @@ use BiztechEG\VodafoneSms\Accounts\Account;
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
 use BiztechEG\VodafoneSms\VodafoneSms;
 use Illuminate\Console\Command;
+use Illuminate\Log\LogManager;
 use Throwable;
 
 /**
@@ -157,9 +158,12 @@ final class DoctorCommand extends Command
     }
 
     /**
-     * Laravel answers an unknown channel with its emergency logger instead of
-     * an error, and the package ignores a channel that throws, so a typo here
-     * would otherwise go unnoticed.
+     * Laravel's LogManager answers a channel it cannot build with its
+     * emergency logger instead of an error, and the package ignores a channel
+     * that throws, so a broken log_channel would otherwise go unnoticed. The
+     * channel is therefore built here without that fallback (and each member
+     * of a stack on its own, since a stack falls back member by member). A
+     * channel already built at runtime, with Log::build() say, is fine.
      */
     private function checkLogChannel(mixed $channel): void
     {
@@ -169,18 +173,56 @@ final class DoctorCommand extends Command
             return;
         }
 
-        if (! is_array(config("logging.channels.{$channel}"))) {
-            $this->problem("log_channel [{$channel}] is not in logging.channels: nothing would be logged");
+        $error = $this->logChannelError($this->laravel->make('log'), $channel, []);
 
-            return;
+        $error === null
+            ? $this->pass("log channel: {$channel}")
+            : $this->problem("log_channel [{$channel}]: {$error}; nothing would be logged");
+    }
+
+    /**
+     * @param  list<string>  $stack  the stacks being checked, to catch one that contains itself
+     */
+    private function logChannelError(mixed $manager, string $channel, array $stack): ?string
+    {
+        if ($manager instanceof LogManager && array_key_exists($channel, $manager->getChannels())) {
+            return null;
+        }
+
+        $config = config("logging.channels.{$channel}");
+
+        if (! is_array($config)) {
+            return "[{$channel}] is not in logging.channels";
+        }
+
+        if (in_array($channel, $stack, true)) {
+            return "the stack [{$channel}] contains itself";
+        }
+
+        if (($config['driver'] ?? null) === 'stack') {
+            $members = $config['channels'] ?? [];
+            $members = is_string($members) ? explode(',', $members) : (is_array($members) ? $members : []);
+
+            foreach ($members as $member) {
+                $error = $this->logChannelError($manager, trim((string) $member), [...$stack, $channel]);
+
+                if ($error !== null) {
+                    return $error;
+                }
+            }
         }
 
         try {
-            $this->laravel->make('log')->channel($channel);
-            $this->pass("log channel: {$channel}");
+            if ($manager instanceof LogManager) {
+                (new \ReflectionMethod($manager, 'resolve'))->invoke($manager, $channel);
+            } elseif (is_object($manager) && method_exists($manager, 'channel')) {
+                $manager->channel($channel);
+            }
         } catch (Throwable $e) {
-            $this->problem("log_channel [{$channel}] cannot be built (".$e::class.')');
+            return "[{$channel}] cannot be built (".$e::class.')';
         }
+
+        return null;
     }
 
     private function pass(string $message): void
