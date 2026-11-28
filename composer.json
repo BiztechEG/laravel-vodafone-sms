@@ -1,0 +1,73 @@
+{
+    "name": "biztecheg/laravel-vodafone-sms",
+    "description": "Laravel integration for the Vodafone Egypt E'len SMS API (web2sms): several accounts and sender names, OTP and campaign sends, a notification channel and a test fake. Unofficial.",
+    "keywords": [
+        "laravel",
+        "vodafone",
+        "e3len",
+        "elen",
+        "web2sms",
+        "sms",
+        "otp",
+        "notifications",
+        "egypt"
+    ],
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "BiztechEG",
+            "homepage": "https://github.com/BiztechEG"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/BiztechEG/laravel-vodafone-sms/issues",
+        "source": "https://github.com/BiztechEG/laravel-vodafone-sms"
+    },
+    "require": {
+        "php": "^8.2",
+        "ext-dom": "*",
+        "ext-mbstring": "*",
+        "ext-xmlwriter": "*",
+        "guzzlehttp/guzzle": "^7.8",
+        "laravel/framework": "^10.48|^11.44|^12.4|^13.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^2.9|^3.0",
+        "laravel/pint": "^1.13",
+        "orchestra/testbench": "^8.0|^9.6|^10.0|^11.0",
+        "phpunit/phpunit": "^10.5|^11.0|^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "BiztechEG\\VodafoneSms\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "BiztechEG\\VodafoneSms\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "BiztechEG\\VodafoneSms\\VodafoneSmsServiceProvider"
+            ],
+            "aliases": {
+                "VodafoneSms": "BiztechEG\\VodafoneSms\\Facades\\VodafoneSms"
+            }
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "format": "pint",
+        "format:check": "pint --test"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": false
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

@@ -1,0 +1,328 @@
+<?php
+
+namespace BiztechEG\VodafoneSms;
+
+use BiztechEG\VodafoneSms\Accounts\Account;
+use BiztechEG\VodafoneSms\Contracts\Transport;
+use BiztechEG\VodafoneSms\Data\SmsMessage;
+use BiztechEG\VodafoneSms\Data\Submission;
+use BiztechEG\VodafoneSms\Enums\Endpoint;
+use BiztechEG\VodafoneSms\Events\AccountSuspended;
+use BiztechEG\VodafoneSms\Events\SmsRequestRejected;
+use BiztechEG\VodafoneSms\Events\SmsSubmitted;
+use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
+use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
+use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
+use BiztechEG\VodafoneSms\Exceptions\TransportException;
+use BiztechEG\VodafoneSms\Results\CampaignChunk;
+use BiztechEG\VodafoneSms\Results\CampaignResult;
+use BiztechEG\VodafoneSms\Results\SubmitResult;
+use BiztechEG\VodafoneSms\Support\Msisdn;
+use BiztechEG\VodafoneSms\Support\SafeLog;
+use BiztechEG\VodafoneSms\Support\TextInfo;
+use Closure;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Support\Str;
+
+/**
+ * Sends through one account. Get one from VodafoneSms::account('name'); the
+ * facade's own send(), campaign() and so on use the default account.
+ *
+ *     VodafoneSms::send('01012345678', 'Your code is 4821');
+ *     VodafoneSms::account('marketing')->sender('promo')->campaign($numbers, 'Sale ends tonight');
+ */
+final class Gateway
+{
+    /**
+     * @param  Closure(): Transport  $transport  resolved on every send, so a fake swapped in later is used
+     * @param  array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options
+     */
+    public function __construct(
+        private readonly Account $account,
+        private readonly Closure $transport,
+        private readonly Dispatcher $events,
+        private readonly SafeLog $log,
+        private readonly array $options,
+        private readonly ?string $sender = null,
+    ) {}
+
+    public function account(): Account
+    {
+        return $this->account;
+    }
+
+    /**
+     * The same gateway with another sender: an alias from the account's
+     * senders map, or one of its sender names. Checked right away.
+     */
+    public function sender(string $sender): self
+    {
+        $this->account->resolveSender($sender);
+
+        return new self($this->account, $this->transport, $this->events, $this->log, $this->options, $sender);
+    }
+
+    /**
+     * A notification send (OTP, alert, receipt): one text to one number, or to
+     * a handful of numbers (notification.max_messages).
+     *
+     * @param  string|list<string>  $to
+     *
+     * @throws InvalidMessageException|RequestRejectedException|TransportException
+     */
+    public function send(string|array $to, string $text, ?string $reference = null): SubmitResult
+    {
+        $messages = array_map(fn (string $number) => new SmsMessage($number, $text), (array) $to);
+
+        return $this->sendMany($messages, $reference);
+    }
+
+    /**
+     * A notification send of different messages in one request.
+     *
+     * @param  iterable<SmsMessage>  $messages
+     *
+     * @throws InvalidMessageException|RequestRejectedException|TransportException
+     */
+    public function sendMany(iterable $messages, ?string $reference = null): SubmitResult
+    {
+        $submission = $this->prepare($messages, $reference);
+        $max = $this->options['notification_max'];
+
+        if ($submission->count() > $max) {
+            throw new InvalidMessageException(sprintf(
+                'A notification send may carry at most %d messages (%d given). Use campaign() for bulk sends: '
+                .'Vodafone suspends accounts that send campaigns through the notification interface.',
+                $max,
+                $submission->count(),
+            ));
+        }
+
+        return $this->dispatch(Endpoint::Notification, $submission);
+    }
+
+    /**
+     * A campaign: the same text to many numbers (pass $text), or a list of
+     * SmsMessage objects. Split into requests of campaign.chunk_size; invalid
+     * messages and repeats are dropped and reported, not thrown.
+     *
+     * @param  iterable<string|SmsMessage>  $recipients
+     */
+    public function campaign(iterable $recipients, ?string $text = null, ?string $reference = null): CampaignResult
+    {
+        $prepared = [];
+        $invalid = [];
+        $seen = [];
+        $duplicates = 0;
+
+        foreach ($recipients as $recipient) {
+            if (is_string($recipient)) {
+                if ($text === null) {
+                    throw new InvalidMessageException('campaign() needs a text when the recipients are plain numbers.');
+                }
+
+                $recipient = new SmsMessage($recipient, $text);
+            }
+
+            try {
+                $message = $this->prepareMessage($recipient);
+            } catch (SenderNotAllowedException $e) {
+                // A sender the account does not have fails every message alike.
+                throw $e;
+            } catch (InvalidMessageException $e) {
+                $invalid[] = ['message' => $recipient, 'reason' => $e->getMessage()];
+
+                continue;
+            }
+
+            if ($this->options['dedupe']) {
+                $key = $message->to."\0".$message->sender."\0".$message->text;
+
+                if (isset($seen[$key])) {
+                    $duplicates++;
+
+                    continue;
+                }
+
+                $seen[$key] = true;
+            }
+
+            $prepared[] = $message;
+        }
+
+        $reference = $this->reference($reference);
+        $batches = array_chunk($prepared, max(1, min(1000, $this->options['chunk_size'])));
+        $chunks = [];
+        $stop = false;
+
+        foreach ($batches as $index => $batch) {
+            $chunkReference = $reference !== null && count($batches) > 1 ? $reference.'-'.($index + 1) : $reference;
+            $submission = new Submission(array_values($batch), $chunkReference);
+
+            if ($stop) {
+                $chunks[] = new CampaignChunk($index, $submission, skipped: true);
+
+                continue;
+            }
+
+            try {
+                $chunks[] = new CampaignChunk($index, $submission, $this->dispatch(Endpoint::Campaign, $submission));
+            } catch (RequestRejectedException $e) {
+                $chunks[] = new CampaignChunk($index, $submission, $e->result, $e);
+                $stop = $e->category()?->needsAttention() ?? false;
+            } catch (TransportException $e) {
+                $chunks[] = new CampaignChunk($index, $submission, error: $e);
+                $stop = true;
+            }
+        }
+
+        $result = new CampaignResult($this->account->name, $chunks, $duplicates, $invalid);
+
+        $this->log->info('campaign', [
+            'account' => $this->account->name,
+            'chunks' => count($chunks),
+            'count' => $result->total(),
+            'submitted' => $result->submittedCount(),
+            'duplicates' => $duplicates,
+            'error' => count($invalid) > 0 ? count($invalid).' invalid' : null,
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * One request to the endpoint you choose, exactly as given (no chunking,
+     * no notification limit). Messages are still validated.
+     *
+     * @param  iterable<SmsMessage>  $messages
+     */
+    public function submit(Endpoint $endpoint, iterable $messages, ?string $reference = null): SubmitResult
+    {
+        return $this->dispatch($endpoint, $this->prepare($messages, $reference));
+    }
+
+    /**
+     * Validates and normalizes messages into a submission without sending it:
+     * numbers normalized, senders resolved, text checked.
+     *
+     * @param  iterable<SmsMessage>  $messages
+     *
+     * @throws InvalidMessageException
+     */
+    public function prepare(iterable $messages, ?string $reference = null): Submission
+    {
+        $prepared = [];
+
+        foreach ($messages as $message) {
+            $prepared[] = $this->prepareMessage($message);
+        }
+
+        if ($prepared === []) {
+            throw new InvalidMessageException('There is no message to send.');
+        }
+
+        if (count($prepared) > 1000) {
+            throw new InvalidMessageException('Vodafone accepts at most 1000 messages per request; use campaign().');
+        }
+
+        return new Submission($prepared, $this->reference($reference));
+    }
+
+    public function analyze(string $text): TextInfo
+    {
+        return TextInfo::analyze($text);
+    }
+
+    private function prepareMessage(SmsMessage $message): SmsMessage
+    {
+        $text = $message->text;
+
+        if (trim($text) === '') {
+            throw new InvalidMessageException('The SMS text is empty.');
+        }
+
+        if (! mb_check_encoding($text, 'UTF-8')) {
+            throw new InvalidMessageException('The SMS text is not valid UTF-8.');
+        }
+
+        // XML 1.0 cannot carry these, and no handset shows them.
+        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text)) {
+            throw new InvalidMessageException('The SMS text contains control characters.');
+        }
+
+        $max = $this->account->maxSegments;
+
+        if ($max !== null) {
+            $info = TextInfo::analyze($text);
+
+            if ($info->segments > $max) {
+                throw new InvalidMessageException(sprintf(
+                    'The SMS text needs %d segments (%d %s characters); the limit is %d (max_segments).',
+                    $info->segments,
+                    $info->length,
+                    $info->isUnicode() ? 'Unicode' : 'GSM',
+                    $max,
+                ));
+            }
+        }
+
+        return new SmsMessage(
+            Msisdn::normalize($message->to, $this->account->allowInternational),
+            $text,
+            $this->account->resolveSender($message->sender ?? $this->sender),
+        );
+    }
+
+    private function reference(?string $reference): ?string
+    {
+        $reference = $reference === null ? null : trim($reference);
+
+        if ($reference === null || $reference === '') {
+            return $this->options['auto_reference'] ? (string) Str::ulid() : null;
+        }
+
+        if (preg_match('/[\x00-\x1F\x7F]/', $reference)) {
+            throw new InvalidMessageException('The reference contains control characters.');
+        }
+
+        return $reference;
+    }
+
+    private function dispatch(Endpoint $endpoint, Submission $submission): SubmitResult
+    {
+        $context = [
+            'account' => $this->account->name,
+            'endpoint' => $endpoint,
+            'count' => $submission->count(),
+            'reference' => $submission->reference,
+        ];
+
+        try {
+            $result = ($this->transport)()->submit($this->account, $endpoint, $submission);
+        } catch (TransportException $e) {
+            $this->log->warning('transport-failed', $context + ['http_status' => $e->httpStatus]);
+
+            throw $e;
+        }
+
+        $context += ['status' => $result->status, 'code' => $result->rawCode];
+
+        if (! $result->accepted()) {
+            $this->log->warning('rejected', $context);
+            $this->events->dispatch(new SmsRequestRejected($result));
+
+            throw RequestRejectedException::for($result);
+        }
+
+        $this->log->info('submitted', $context + ['submitted' => $result->submittedCount()]);
+
+        if ($result->suspended()) {
+            $this->log->warning('suspended', $context);
+            $this->events->dispatch(new AccountSuspended($result));
+        }
+
+        $this->events->dispatch(new SmsSubmitted($result));
+
+        return $result;
+    }
+}

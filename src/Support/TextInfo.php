@@ -1,0 +1,99 @@
+<?php
+
+namespace BiztechEG\VodafoneSms\Support;
+
+/**
+ * How Vodafone will encode and split a message, and so how many SMS it bills.
+ *
+ * A text whose every character is in the GSM 03.38 7-bit alphabet (with its
+ * extension) is sent as 7-bit: 160 characters in one SMS, 153 per segment
+ * once split, and each extension character (| ^ € { } [ ] ~ \) counts twice.
+ * Anything else, including any Arabic letter, is sent as UTF-16: 70
+ * characters in one SMS, 67 per segment once split (an emoji counts twice).
+ */
+final class TextInfo
+{
+    public const ENCODING_GSM7 = 'gsm7';
+
+    public const ENCODING_UCS2 = 'ucs2';
+
+    private const GSM7_BASIC = "@£\$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?"
+        .'¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
+
+    private const GSM7_EXTENSION = "^{}\\[~]|€\f";
+
+    private function __construct(
+        public readonly string $encoding,
+        /** Length in the units Vodafone counts: septets for 7-bit, UTF-16 code units otherwise. */
+        public readonly int $length,
+        public readonly int $segments,
+        /** Characters one segment holds at this length (160/153 or 70/67). */
+        public readonly int $perSegment,
+    ) {}
+
+    public static function analyze(string $text): self
+    {
+        $gsmLength = self::gsm7Length($text);
+
+        if ($gsmLength !== null) {
+            return self::make(self::ENCODING_GSM7, $gsmLength, 160, 153);
+        }
+
+        $utf16 = mb_convert_encoding($text, 'UTF-16BE', 'UTF-8');
+
+        return self::make(self::ENCODING_UCS2, intdiv(strlen($utf16), 2), 70, 67);
+    }
+
+    public function isUnicode(): bool
+    {
+        return $this->encoding === self::ENCODING_UCS2;
+    }
+
+    /**
+     * Characters left before the message needs another segment.
+     */
+    public function remaining(): int
+    {
+        return $this->segments === 0 ? $this->perSegment : $this->segments * $this->perSegment - $this->length;
+    }
+
+    /**
+     * @return array{encoding: string, length: int, segments: int, per_segment: int, remaining: int}
+     */
+    public function toArray(): array
+    {
+        return [
+            'encoding' => $this->encoding,
+            'length' => $this->length,
+            'segments' => $this->segments,
+            'per_segment' => $this->perSegment,
+            'remaining' => $this->remaining(),
+        ];
+    }
+
+    private static function make(string $encoding, int $length, int $single, int $multi): self
+    {
+        if ($length <= $single) {
+            return new self($encoding, $length, $length === 0 ? 0 : 1, $single);
+        }
+
+        return new self($encoding, $length, (int) ceil($length / $multi), $multi);
+    }
+
+    private static function gsm7Length(string $text): ?int
+    {
+        $length = 0;
+
+        foreach (mb_str_split($text) as $char) {
+            if (str_contains(self::GSM7_BASIC, $char)) {
+                $length++;
+            } elseif (str_contains(self::GSM7_EXTENSION, $char)) {
+                $length += 2;
+            } else {
+                return null;
+            }
+        }
+
+        return $length;
+    }
+}

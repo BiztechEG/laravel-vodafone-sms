@@ -1,0 +1,239 @@
+<?php
+
+namespace BiztechEG\VodafoneSms\Tests\Feature;
+
+use BiztechEG\VodafoneSms\Accounts\AccountRepository;
+use BiztechEG\VodafoneSms\Data\SmsMessage;
+use BiztechEG\VodafoneSms\Data\Submission;
+use BiztechEG\VodafoneSms\Enums\Endpoint;
+use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\SmsStatus;
+use BiztechEG\VodafoneSms\Events\AccountSuspended;
+use BiztechEG\VodafoneSms\Events\SmsRequestRejected;
+use BiztechEG\VodafoneSms\Events\SmsSubmitted;
+use BiztechEG\VodafoneSms\Exceptions\AuthenticationException;
+use BiztechEG\VodafoneSms\Exceptions\ConfigurationException;
+use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
+use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
+use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
+use BiztechEG\VodafoneSms\Exceptions\TransportException;
+use BiztechEG\VodafoneSms\Facades\VodafoneSms;
+use BiztechEG\VodafoneSms\Http\SecureHash;
+use BiztechEG\VodafoneSms\Tests\TestCase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+
+final class GatewayTest extends TestCase
+{
+    public function test_a_notification_send_posts_the_signed_xml(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml());
+
+        $result = VodafoneSms::send('010 1234 5678', 'Your code is 4821', 'msg-1');
+
+        $this->assertTrue($result->successful());
+        $this->assertSame(Endpoint::Notification, $result->endpoint);
+
+        $http->assertSent(function (Request $request) {
+            $this->assertSame('POST', $request->method());
+            $this->assertSame('https://e3len.vodafone.com.eg/web2sms/sms/submit/Notification', $request->url());
+            $this->assertStringStartsWith('application/xml', $request->header('Content-Type')[0]);
+
+            $xml = new \DOMDocument;
+            $xml->loadXML($request->body());
+            $value = fn (string $tag) => $xml->getElementsByTagName($tag)->item(0)?->textContent;
+
+            $this->assertSame('1', $value('AccountId'));
+            $this->assertSame('password', $value('Password'));
+            $this->assertSame('TenderEG', $value('SenderName'), 'the default sender alias resolves to its name');
+            $this->assertSame('201012345678', $value('ReceiverMSISDN'));
+            $this->assertSame('Your code is 4821', $value('SMSText'));
+            $this->assertSame('msg-1', $value('ExternalTrxId'));
+
+            $expected = SecureHash::compute(
+                'AccountId=1&Password=password&SenderName=TenderEG&ReceiverMSISDN=201012345678&SMSText=Your code is 4821&ExternalTrxId=msg-1',
+                self::DOC_SECRET,
+            );
+            $this->assertSame($expected, $value('SecureHash'));
+
+            return true;
+        });
+    }
+
+    public function test_the_package_http_client_is_not_the_app_one(): void
+    {
+        Http::fake();
+        $this->fakeVodafoneHttp(self::successXml());
+
+        VodafoneSms::send('01012345678', 'hi');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_sender_alias_and_name_and_unknown_sender(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml());
+
+        VodafoneSms::sender('promo')->send('01012345678', 'a');
+        VodafoneSms::sender('TenderOffers')->send('01012345678', 'b');
+
+        $senders = array_map(
+            fn (array $pair) => (new \SimpleXMLElement($pair[0]->body()))->SMSList->SenderName->__toString(),
+            $http->recorded()->all(),
+        );
+        $this->assertSame(['TenderOffers', 'TenderOffers'], $senders);
+
+        $this->assertRaises(fn () => VodafoneSms::sender('Hacker'), SenderNotAllowedException::class, 'TenderEG, TenderOffers');
+        $http->assertSentCount(2);
+    }
+
+    public function test_messages_are_validated_before_anything_is_sent(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml());
+
+        $this->assertRaises(fn () => VodafoneSms::send('01312345678', 'x'), InvalidMessageException::class, 'Invalid receiver');
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', '   '), InvalidMessageException::class, 'empty');
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', "a\x01b"), InvalidMessageException::class, 'control');
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', str_repeat('ب', 67 * 6 + 1)), InvalidMessageException::class, 'max_segments');
+        $this->assertRaises(fn () => VodafoneSms::send('+971501234567', 'x'), InvalidMessageException::class);
+
+        $http->assertNothingSent();
+    }
+
+    public function test_notification_refuses_bulk(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml(3));
+
+        $result = VodafoneSms::send(['01012345678', '01112345678', '01212345678'], 'same text');
+        $this->assertCount(3, $result->messages);
+
+        $numbers = array_map(fn ($i) => '0101234'.str_pad((string) $i, 4, '0', STR_PAD_LEFT), range(1, 11));
+        $this->assertRaises(fn () => VodafoneSms::send($numbers, 'bulk'), InvalidMessageException::class, 'campaign()');
+
+        $http->assertSentCount(1);
+    }
+
+    public function test_send_many_different_messages(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml(2));
+
+        $result = VodafoneSms::sendMany([
+            SmsMessage::make('01012345678', 'code 1111'),
+            SmsMessage::make('01112345678', 'code 2222', 'promo'),
+        ]);
+
+        $this->assertTrue($result->successful());
+        $this->assertSame('TenderOffers', $result->messages[1]->message->sender);
+        $http->assertSentCount(1);
+    }
+
+    public function test_rejection_throws_and_fires_an_event(): void
+    {
+        Event::fake();
+        $this->fakeVodafoneHttp(self::errorXml(9014));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), AuthenticationException::class, '9014');
+
+        $this->assertInstanceOf(RequestRejectedException::class, $e);
+        $this->assertSame(ErrorCode::WrongPassword, $e->errorCode());
+        Event::assertDispatched(SmsRequestRejected::class, fn ($event) => $event->result->rawCode === 9014);
+        Event::assertNotDispatched(SmsSubmitted::class);
+    }
+
+    public function test_non_authentication_rejection_is_a_plain_rejection(): void
+    {
+        $this->fakeVodafoneHttp(self::errorXml(9034, 'INTERNAL_SERVER_ERROR'));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), RequestRejectedException::class, 'Sender name is not defined');
+
+        $this->assertNotInstanceOf(AuthenticationException::class, $e);
+        $this->assertTrue($e->category()?->needsAttention());
+    }
+
+    public function test_message_statuses_and_suspension_event(): void
+    {
+        Event::fake();
+        $this->fakeVodafoneHttp(self::successXml(1, 'SUSPENDED'));
+
+        $result = VodafoneSms::send('01012345678', 'x');
+
+        $this->assertTrue($result->accepted());
+        $this->assertFalse($result->successful());
+        $this->assertSame(SmsStatus::Suspended, $result->first()?->status);
+        Event::assertDispatched(AccountSuspended::class);
+        Event::assertDispatched(SmsSubmitted::class);
+    }
+
+    public function test_connection_failure_is_a_transport_exception_without_the_body(): void
+    {
+        $this->fakeVodafoneHttp(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'secret code 4821'), TransportException::class, 'timed out');
+
+        $this->assertNull($e->getPrevious());
+        $this->assertStringNotContainsString('password', $e->getMessage());
+    }
+
+    public function test_http_error_without_xml(): void
+    {
+        $this->fakeVodafoneHttp(fn () => Http::response('<html>Bad gateway</html>', 502));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class, 'HTTP 502');
+        $this->assertSame(502, $e->httpStatus);
+    }
+
+    public function test_http_error_with_xml_is_still_read(): void
+    {
+        $this->fakeVodafoneHttp(fn () => Http::response(self::errorXml(9013), 403));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), AuthenticationException::class, 'whitelisted');
+        $this->assertSame(ErrorCode::IpNotTrusted, $e->errorCode());
+    }
+
+    public function test_missing_secret_fails_before_sending(): void
+    {
+        config()->set('vodafone-sms.accounts.main.secret', null);
+        $this->app->forgetInstance(AccountRepository::class);
+        $this->app->forgetInstance(\BiztechEG\VodafoneSms\VodafoneSms::class);
+        VodafoneSms::clearResolvedInstances();
+        $http = $this->fakeVodafoneHttp(self::successXml());
+
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), ConfigurationException::class, 'secret is not set');
+        $http->assertNothingSent();
+    }
+
+    public function test_auto_reference(): void
+    {
+        config()->set('vodafone-sms.auto_reference', true);
+        $this->app->forgetInstance(\BiztechEG\VodafoneSms\VodafoneSms::class);
+        VodafoneSms::clearResolvedInstances();
+        $this->fakeVodafoneHttp(self::successXml());
+
+        $result = VodafoneSms::send('01012345678', 'x');
+
+        $this->assertMatchesRegularExpression('/^[0-9A-HJKMNP-TV-Z]{26}$/', (string) $result->submission->reference);
+    }
+
+    public function test_submit_to_a_chosen_endpoint(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml());
+
+        VodafoneSms::submit(Endpoint::Campaign, [SmsMessage::make('01012345678', 'x')]);
+
+        $http->assertSent(fn (Request $r) => $r->url() === 'https://e3len.vodafone.com.eg/web2sms/sms/submit/');
+    }
+
+    public function test_prepare_does_not_send(): void
+    {
+        $http = $this->fakeVodafoneHttp(self::successXml());
+
+        $submission = VodafoneSms::prepare([SmsMessage::make('٠١٠١٢٣٤٥٦٧٨', 'x', 'promo')]);
+
+        $this->assertInstanceOf(Submission::class, $submission);
+        $this->assertSame('201012345678', $submission->messages[0]->to);
+        $this->assertSame('TenderOffers', $submission->messages[0]->sender);
+        $http->assertNothingSent();
+    }
+}
