@@ -373,7 +373,7 @@ final class GatewayTest extends TestCase
             }
         }
 
-        $this->assertStringEndsWith('cURL error 56 ('.curl_strerror(56).').', $e->getMessage(), "libcurl's own words, none of the message's");
+        $this->assertStringEndsWith('cURL error 56'.self::curlName(56).'.', $e->getMessage(), "libcurl's own words, none of the message's");
     }
 
     public function test_a_libcurl_error_keeps_its_code(): void
@@ -385,7 +385,7 @@ final class GatewayTest extends TestCase
         $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class);
 
         $this->assertSame(
-            'Could not reach Vodafone SMS ('.ConnectionException::class.'): cURL error 28 ('.curl_strerror(28).').',
+            'Could not reach Vodafone SMS ('.ConnectionException::class.'): cURL error 28'.self::curlName(28).'.',
             $e->getMessage(),
         );
     }
@@ -494,5 +494,14 @@ final class GatewayTest extends TestCase
 
         $this->assertSame(2, $result->submittedCount());
         $this->assertCount(2, $sms->submissions());
+    }
+
+    /**
+     * ext-curl is not required: without curl_strerror() the message has the
+     * code alone.
+     */
+    private static function curlName(int $code): string
+    {
+        return function_exists('curl_strerror') ? ' ('.curl_strerror($code).')' : '';
     }
 }
