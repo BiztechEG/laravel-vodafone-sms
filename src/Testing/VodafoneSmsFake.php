@@ -29,8 +29,10 @@ use Throwable;
  * Numbers in assertions may be written in any accepted format.
  *
  * "Sent" means what Vodafone would have queued: a message whose status is
- * SUBMITTED. Messages it accepted with another status (FAILED_TO_SUBMITTED,
- * SUSPENDED, INVALID) are in attempted(), not in sent() or the assertions.
+ * SUBMITTED. attempted() has every message that reached the fake: those
+ * accepted with another status (FAILED_TO_SUBMITTED, SUSPENDED, INVALID) and
+ * those in a request refused or failed as a whole ($accepted false). None of
+ * them is in sent() or the assertions.
  *
  * The fake does not read credentials, so tests need no secrets. Pass
  * checkCredentials: true to fake() to make a missing account_id, password
@@ -59,17 +61,28 @@ final class VodafoneSmsFake implements Transport
         }
 
         $responder = array_shift($this->queue);
-        $result = $responder !== null
-            ? $responder($account, $endpoint, $submission)
-            : $this->result($account, $endpoint, $submission, ResultStatus::Success, [SmsStatus::Submitted]);
+
+        try {
+            $result = $responder !== null
+                ? $responder($account, $endpoint, $submission)
+                : $this->result($account, $endpoint, $submission, ResultStatus::Success, [SmsStatus::Submitted]);
+        } catch (Throwable $e) {
+            $this->recordRefused($account, $endpoint, $submission);
+
+            throw $e;
+        }
 
         // Only accepted requests count as sent, as with the real API.
-        if ($result->accepted()) {
-            $this->submissions[] = $submission;
+        if (! $result->accepted()) {
+            $this->recordRefused($account, $endpoint, $submission);
 
-            foreach ($result->messages as $messageResult) {
-                $this->attempted[] = new SentSms($account->name, $endpoint, $messageResult->message, $submission->reference, $messageResult->status);
-            }
+            return $result;
+        }
+
+        $this->submissions[] = $submission;
+
+        foreach ($result->messages as $messageResult) {
+            $this->attempted[] = new SentSms($account->name, $endpoint, $messageResult->message, $submission->reference, $messageResult->status);
         }
 
         return $result;
@@ -136,7 +149,9 @@ final class VodafoneSmsFake implements Transport
     }
 
     /**
-     * Every message in an accepted request, whatever its status.
+     * Every message that reached the fake, in order: accepted ones whatever
+     * their status, and those in a refused or failed request ($accepted
+     * false, status Unknown).
      *
      * @param  (Closure(SentSms): bool)|null  $filter
      * @return list<SentSms>
@@ -234,5 +249,12 @@ final class VodafoneSmsFake implements Transport
         }
 
         return new SubmitResult($account->name, $endpoint, $submission, $status, $all);
+    }
+
+    private function recordRefused(Account $account, Endpoint $endpoint, Submission $submission): void
+    {
+        foreach ($submission->messages as $message) {
+            $this->attempted[] = new SentSms($account->name, $endpoint, $message, $submission->reference, SmsStatus::Unknown, accepted: false);
+        }
     }
 }

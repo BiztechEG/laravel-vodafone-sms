@@ -238,8 +238,10 @@ $sms->nextStatuses(SmsStatus::FailedToSubmit);
 $sms->throwNext(new TransportException('timeout'));
 ```
 
-The fake still validates numbers, texts and senders, and fires the events. "Sent" means `SUBMITTED`: messages
-answered with another status (scripted with `nextStatuses()`) are in `$sms->attempted()`, not in the assertions.
+The fake still validates numbers, texts and senders, and fires the events. "Sent" means `SUBMITTED`. Every message
+that reached the fake is in `$sms->attempted()`: those answered with another status (scripted with `nextStatuses()`)
+and those in a request refused or failed as a whole (`rejectNext()`, `throwNext()`; `$accepted` is false). None of
+them counts in the assertions.
 
 The fake needs no credentials, so CI needs no secrets. `VodafoneSms::fake(checkCredentials: true)` makes a missing
 `account_id`, `password` or `secret` fail as it would in production; `vodafone-sms:doctor` checks the real ones on

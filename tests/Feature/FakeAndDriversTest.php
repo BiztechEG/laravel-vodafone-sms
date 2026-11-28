@@ -75,11 +75,18 @@ final class FakeAndDriversTest extends TestCase
         $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'c'), TransportException::class);
         $this->assertTrue(VodafoneSms::send('01012345678', 'd')->successful());
 
-        // a was refused, b was accepted but FAILED_TO_SUBMITTED, c never arrived: only d was sent.
+        // a was refused, b was accepted but FAILED_TO_SUBMITTED, c failed in transit: only d was sent.
         $sms->assertSentCount(1);
-        $this->assertCount(2, $sms->attempted());
-        $this->assertSame(SmsStatus::FailedToSubmit, $sms->attempted()[0]->status);
         $sms->assertNotSent(fn (SentSms $s) => $s->text === 'b');
+
+        $attempted = $sms->attempted();
+        $this->assertSame(['a', 'b', 'c', 'd'], array_map(fn (SentSms $s) => $s->text, $attempted));
+        $this->assertSame([false, true, false, true], array_map(fn (SentSms $s) => $s->accepted, $attempted));
+        $this->assertSame(
+            [SmsStatus::Unknown, SmsStatus::FailedToSubmit, SmsStatus::Unknown, SmsStatus::Submitted],
+            array_map(fn (SentSms $s) => $s->status, $attempted),
+        );
+        $this->assertCount(2, $sms->submissions(), 'submissions() stays accepted requests only');
     }
 
     public function test_fake_assertion_failures_are_reported(): void

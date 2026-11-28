@@ -7,8 +7,10 @@ use BiztechEG\VodafoneSms\Enums\Endpoint;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
 
 /**
- * One message the fake accepted, as it would have gone to Vodafone (number
- * normalized, sender resolved to the real sender name).
+ * One message that reached the fake, as it would have gone to Vodafone
+ * (number normalized, sender resolved to the real sender name). $accepted is
+ * false when the whole request was refused or failed (rejectNext(),
+ * throwNext()); its status is then Unknown.
  */
 final class SentSms
 {
@@ -24,6 +26,7 @@ final class SentSms
         SmsMessage $message,
         public readonly ?string $reference,
         public readonly SmsStatus $status,
+        public readonly bool $accepted = true,
     ) {
         $this->to = $message->to;
         $this->text = $message->text;
