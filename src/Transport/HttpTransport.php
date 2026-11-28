@@ -11,8 +11,10 @@ use BiztechEG\VodafoneSms\Http\ResponseParser;
 use BiztechEG\VodafoneSms\Http\SecureHash;
 use BiztechEG\VodafoneSms\Http\XmlPayload;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
+use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\HttpClientException;
 
 /**
  * Sends to Vodafone over HTTPS (TLS 1.2 or newer).
@@ -25,6 +27,12 @@ use Illuminate\Http\Client\Factory;
  * accepted it, and a retry could send the SMS twice. Redirects are not
  * followed either: a 307 or 308 would post the body, password included, to
  * whatever address the answer names.
+ *
+ * Only the HTTP client's own errors become a TransportException, never
+ * chained (the previous exception carries the request, body included) and
+ * with the credentials cut out of the message. Anything else, such as a
+ * TypeError or Http::preventStrayRequests() in a test, is a bug to see and
+ * is thrown as it is.
  */
 final class HttpTransport implements Transport
 {
@@ -47,11 +55,9 @@ final class HttpTransport implements Transport
                 ->withBody($body, 'application/xml; charset=UTF-8')
                 ->post($endpoint->url($account->baseUrl));
         } catch (ConnectionException $e) {
-            // Not chained: the previous exception carries the request, body included.
-            throw new TransportException('Could not reach Vodafone SMS: '.self::firstLine($e->getMessage()));
-        } catch (\Throwable $e) {
-            // Any other client error (Guzzle's, a middleware's): not chained either.
-            throw new TransportException('Vodafone SMS request failed ('.$e::class.'): '.self::firstLine($e->getMessage()));
+            throw new TransportException('Could not reach Vodafone SMS: '.self::safeMessage($e, [$password, $account->secret(), $hash]));
+        } catch (HttpClientException|GuzzleException $e) {
+            throw new TransportException('Vodafone SMS request failed ('.$e::class.'): '.self::safeMessage($e, [$password, $account->secret(), $hash]));
         }
 
         try {
@@ -65,8 +71,26 @@ final class HttpTransport implements Transport
         }
     }
 
-    private static function firstLine(string $message): string
+    /**
+     * The first line of a client error, with every credential (as given and
+     * XML-escaped) and any <Password> or <SecureHash> element taken out.
+     *
+     * @param  list<string>  $secrets
+     */
+    private static function safeMessage(\Throwable $e, array $secrets): string
     {
-        return mb_substr(strtok($message, "\n") ?: $message, 0, 200);
+        $message = $e->getMessage();
+        $message = strtok($message, "\n") ?: $message;
+        $message = (string) preg_replace('~<(Password|SecureHash)>.*?(</\1>|$)~', '<$1>[redacted]</$1>', $message);
+
+        foreach ($secrets as $secret) {
+            if ($secret === '') {
+                continue;
+            }
+
+            $message = str_replace([$secret, htmlspecialchars($secret, ENT_XML1 | ENT_QUOTES)], '[redacted]', $message);
+        }
+
+        return mb_substr($message, 0, 200);
     }
 }

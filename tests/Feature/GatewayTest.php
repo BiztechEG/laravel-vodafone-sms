@@ -21,7 +21,9 @@ use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Http\SecureHash;
 use BiztechEG\VodafoneSms\Http\XmlPayload;
 use BiztechEG\VodafoneSms\Tests\TestCase;
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -342,13 +344,48 @@ final class GatewayTest extends TestCase
         $http->assertSentCount(1);
     }
 
-    public function test_any_client_error_becomes_an_unchained_transport_exception(): void
+    public function test_a_client_error_becomes_an_unchained_transport_exception_without_credentials(): void
     {
-        $this->fakeVodafoneHttp(fn () => throw new \RuntimeException("client blew up\nwith <Password>password</Password>"));
+        config()->set('vodafone-sms.accounts.main.password', 'p&ss<1>');
 
-        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class, 'RuntimeException');
+        $errors = [
+            new TransferException('blew up: <Password>p&amp;ss&lt;1&gt;</Password>, p&ss<1>, p&amp;ss&lt;1&gt;'),
+            new ConnectionException('cURL error 28 posting p&ss<1> signed with '.self::DOC_SECRET),
+        ];
 
-        $this->assertNull($e->getPrevious());
-        $this->assertStringNotContainsString('<Password>', $e->getMessage());
+        foreach ($errors as $error) {
+            $this->fakeVodafoneHttp(fn () => throw $error);
+
+            $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class);
+
+            $this->assertNull($e->getPrevious());
+            $this->assertStringNotContainsString('p&ss', $e->getMessage());
+            $this->assertStringNotContainsString('p&amp;ss', $e->getMessage());
+            $this->assertStringNotContainsString(self::DOC_SECRET, $e->getMessage());
+            $this->assertStringContainsString('[redacted]', $e->getMessage());
+        }
+    }
+
+    public function test_a_bug_is_not_hidden_as_a_transport_error(): void
+    {
+        $this->fakeVodafoneHttp(fn () => throw new \TypeError('a bug'));
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), \TypeError::class, 'a bug');
+    }
+
+    public function test_a_stray_request_is_not_hidden_as_a_transport_error(): void
+    {
+        /** @var Factory $http */
+        $http = $this->app->make('vodafone-sms.http');
+        $http->fake(['elsewhere.example/*' => $http->response('')]);
+        $http->preventStrayRequests();
+
+        try {
+            VodafoneSms::campaign(['01012345678'], 'x');
+            $this->fail('A stray request should have been thrown.');
+        } catch (TransportException $e) {
+            $this->fail('A stray request was hidden as a transport error.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('without a matching fake', $e->getMessage());
+        }
     }
 }
