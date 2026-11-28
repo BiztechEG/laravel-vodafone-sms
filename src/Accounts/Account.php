@@ -4,25 +4,34 @@ namespace BiztechEG\VodafoneSms\Accounts;
 
 use BiztechEG\VodafoneSms\Exceptions\ConfigurationException;
 use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
+use BiztechEG\VodafoneSms\Support\Secret;
 
 /**
  * One E'len account: its credentials, sender names and settings.
  *
  * Secrets are checked when a request is signed, never when the object is
- * built, and they are kept out of dump(), dd(), var_dump() and print_r().
+ * built. They are held in Secret objects, so dump(), dd(), Tinker,
+ * var_dump(), print_r(), var_export() and json_encode() never show them,
+ * and serialize() refuses the account.
  */
 final class Account
 {
     public const KEY_MODES = ['raw', 'hex'];
+
+    private readonly ?Secret $accountId;
+
+    private readonly ?Secret $password;
+
+    private readonly ?Secret $secret;
 
     /**
      * @param  array<string, string>  $senders  alias => sender name (a plain list uses the name as its own alias)
      */
     public function __construct(
         public readonly string $name,
-        #[\SensitiveParameter] private readonly ?string $accountId,
-        #[\SensitiveParameter] private readonly ?string $password,
-        #[\SensitiveParameter] private readonly ?string $secret,
+        #[\SensitiveParameter] ?string $accountId,
+        #[\SensitiveParameter] ?string $password,
+        #[\SensitiveParameter] ?string $secret,
         public readonly array $senders = [],
         public readonly ?string $defaultSender = null,
         public readonly string $keyMode = 'raw',
@@ -32,6 +41,10 @@ final class Account
         public readonly int $timeout = 15,
         public readonly int $connectTimeout = 5,
     ) {
+        $this->accountId = $accountId === null ? null : new Secret($accountId);
+        $this->password = $password === null ? null : new Secret($password);
+        $this->secret = $secret === null ? null : new Secret($secret);
+
         if (! in_array($keyMode, self::KEY_MODES, true)) {
             throw new ConfigurationException("Vodafone SMS account [{$name}]: key_mode must be raw or hex, [{$keyMode}] given.");
         }
@@ -207,12 +220,12 @@ final class Account
         return is_string($value) && trim($value) !== '' ? trim($value) : null;
     }
 
-    private function require(?string $value, string $key): string
+    private function require(?Secret $value, string $key): string
     {
         if ($value === null) {
             throw new ConfigurationException("Vodafone SMS account [{$this->name}]: {$key} is not set.");
         }
 
-        return $value;
+        return $value->reveal();
     }
 }

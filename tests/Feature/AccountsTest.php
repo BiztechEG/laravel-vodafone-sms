@@ -9,6 +9,8 @@ use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Http\Client\Request;
+use Symfony\Component\VarDumper\Cloner\VarCloner;
+use Symfony\Component\VarDumper\Dumper\CliDumper;
 
 final class AccountsTest extends TestCase
 {
@@ -105,11 +107,36 @@ final class AccountsTest extends TestCase
 
     public function test_secrets_never_show_in_dumps(): void
     {
-        $account = VodafoneSms::account('second')->account();
-        $dump = print_r($account, true).var_export($account->__debugInfo(), true);
+        $gateway = VodafoneSms::account('second');
+        $account = $gateway->account();
 
-        $this->assertStringNotContainsString('second-password', $dump);
-        $this->assertStringNotContainsString('ABCDEF0123456789', $dump);
-        $this->assertStringContainsString('[redacted]', $dump);
+        $cloner = new VarCloner;
+        $dumper = new CliDumper;
+
+        ob_start();
+        var_dump($account);
+        $varDump = (string) ob_get_clean();
+
+        $dumps = [
+            'dump()/dd()' => (string) $dumper->dump($cloner->cloneVar($gateway), true),
+            'var_dump' => $varDump,
+            'print_r' => print_r($account, true),
+            'var_export' => var_export($account, true),
+            'json_encode' => (string) json_encode($account),
+            '(array)' => print_r((array) $account, true),
+        ];
+
+        foreach ($dumps as $how => $dump) {
+            $this->assertStringNotContainsString('second-password', $dump, $how);
+            $this->assertStringNotContainsString('ABCDEF0123456789', $dump, $how);
+        }
+
+        $this->assertStringContainsString('[redacted]', $dumps['print_r']);
+        $this->assertSame('second-password', $account->password());
+    }
+
+    public function test_an_account_cannot_be_serialized(): void
+    {
+        $this->assertRaises(fn () => serialize(VodafoneSms::account('second')->account()), \LogicException::class, 'cannot be serialized');
     }
 }
