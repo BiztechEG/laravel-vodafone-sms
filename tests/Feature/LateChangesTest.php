@@ -2,6 +2,7 @@
 
 namespace BiztechEG\VodafoneSms\Tests\Feature;
 
+use BiztechEG\VodafoneSms\Data\SmsMessage;
 use BiztechEG\VodafoneSms\Events\SmsSubmitted;
 use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
@@ -87,5 +88,22 @@ final class LateChangesTest extends TestCase
         $bodies = array_map(fn (array $pair) => $pair[0]->body(), $http->recorded()->all());
         $this->assertStringContainsString('<Password>first-password</Password>', $bodies[0]);
         $this->assertStringContainsString('<Password>rotated-password</Password>', $bodies[1]);
+    }
+
+    public function test_a_held_gateway_reads_the_package_options_on_every_send(): void
+    {
+        $sms = VodafoneSms::fake();
+        $gateway = VodafoneSms::account();
+
+        config()->set('vodafone-sms.notification.max_messages', 1);
+
+        $this->assertRaises(fn () => $gateway->sendMany([
+            new SmsMessage('01000000001', 'x'),
+            new SmsMessage('01000000002', 'x'),
+        ]), InvalidMessageException::class);
+
+        config()->set('vodafone-sms.campaign.chunk_size', 1);
+        $gateway->campaign(['01000000001', '01000000002'], 'x');
+        $this->assertCount(2, $sms->submissions());
     }
 }

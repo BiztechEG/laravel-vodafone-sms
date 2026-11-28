@@ -33,6 +33,12 @@ use Illuminate\Support\Str;
  *
  *     VodafoneSms::send('01012345678', 'Your code is 4821');
  *     VodafoneSms::account('marketing')->sender('promo')->campaign($numbers, 'Sale ends tonight');
+ *
+ * A gateway holds the Account it was made for (credentials, senders, limits
+ * such as max_segments) as it was then; ask VodafoneSms::account() again to
+ * see a changed account. The package options (notification.max_messages,
+ * campaign.*), the log channel, the events and the driver are read on every
+ * send.
  */
 final class Gateway
 {
@@ -47,14 +53,15 @@ final class Gateway
     /**
      * @param  Closure(): Transport  $transport  resolved on every send, so a fake swapped in later is used
      * @param  Closure(): Dispatcher  $events  resolved on every send, so Event::fake() after this point still applies
-     * @param  array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options
+     * @param  Closure(): SafeLog  $log  resolved on every send
+     * @param  Closure(): array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options  read on every send
      */
     public function __construct(
         private readonly Account $account,
         private readonly Closure $transport,
         private readonly Closure $events,
-        private readonly SafeLog $log,
-        private readonly array $options,
+        private readonly Closure $log,
+        private readonly Closure $options,
         private readonly ?string $sender = null,
     ) {}
 
@@ -99,7 +106,7 @@ final class Gateway
     public function sendMany(iterable $messages, ?string $reference = null): SubmitResult
     {
         $submission = $this->prepare($messages, $reference);
-        $max = $this->options['notification_max'];
+        $max = $this->options()['notification_max'];
 
         if ($submission->count() > $max) {
             throw new InvalidMessageException(sprintf(
@@ -161,7 +168,7 @@ final class Gateway
                 continue;
             }
 
-            if ($this->options['dedupe']) {
+            if ($this->options()['dedupe']) {
                 $key = $message->to."\0".$message->sender."\0".$message->text;
 
                 if (isset($seen[$key])) {
@@ -177,7 +184,7 @@ final class Gateway
         }
 
         $reference = $this->reference($reference);
-        $batches = array_chunk($prepared, max(1, min(1000, $this->options['chunk_size'])));
+        $batches = array_chunk($prepared, max(1, min(1000, $this->options()['chunk_size'])));
         $chunks = [];
         $stop = false;
 
@@ -208,7 +215,7 @@ final class Gateway
 
         $result = new CampaignResult($this->account->name, $chunks, $duplicates, $invalid);
 
-        $this->log->info('campaign', [
+        $this->log()->info('campaign', [
             'account' => $this->account->name,
             'chunks' => count($chunks),
             'count' => $result->total(),
@@ -334,7 +341,7 @@ final class Gateway
         $reference = $reference === null ? null : trim($reference);
 
         if ($reference === null || $reference === '') {
-            return $this->options['auto_reference'] ? (string) Str::ulid() : null;
+            return $this->options()['auto_reference'] ? (string) Str::ulid() : null;
         }
 
         if (! mb_check_encoding($reference, 'UTF-8') || preg_match('/[\x{00}-\x{1F}]/u', $reference) || preg_match(self::UNSENDABLE, $reference)) {
@@ -356,7 +363,7 @@ final class Gateway
         try {
             $result = ($this->transport)()->submit($this->account, $endpoint, $submission);
         } catch (TransportException $e) {
-            $this->log->warning('transport-failed', $context + ['http_status' => $e->httpStatus]);
+            $this->log()->warning('transport-failed', $context + ['http_status' => $e->httpStatus]);
 
             throw $e;
         }
@@ -364,28 +371,41 @@ final class Gateway
         $context += ['status' => $result->status, 'code' => $result->rawCode];
 
         if ($result->outcomeUnknown()) {
-            $this->log->warning('unknown-outcome', $context);
+            $this->log()->warning('unknown-outcome', $context);
 
             throw new UnknownOutcomeException($result);
         }
 
         if (! $result->accepted()) {
-            $this->log->warning('rejected', $context);
+            $this->log()->warning('rejected', $context);
             $this->fire(new SmsRequestRejected($result));
 
             throw RequestRejectedException::for($result);
         }
 
-        $this->log->info('submitted', $context + ['submitted' => $result->submittedCount()]);
+        $this->log()->info('submitted', $context + ['submitted' => $result->submittedCount()]);
 
         if ($result->suspended()) {
-            $this->log->warning('suspended', $context);
+            $this->log()->warning('suspended', $context);
             $this->fire(new AccountSuspended($result));
         }
 
         $this->fire(new SmsSubmitted($result));
 
         return $result;
+    }
+
+    private function log(): SafeLog
+    {
+        return ($this->log)();
+    }
+
+    /**
+     * @return array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}
+     */
+    private function options(): array
+    {
+        return ($this->options)();
     }
 
     /**
@@ -400,7 +420,7 @@ final class Gateway
         try {
             ($this->events)()->dispatch($event);
         } catch (\Throwable $e) {
-            $this->log->warning('listener-failed', ['error' => $e::class]);
+            $this->log()->warning('listener-failed', ['error' => $e::class]);
 
             try {
                 report($e);

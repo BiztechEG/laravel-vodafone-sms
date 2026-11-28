@@ -15,9 +15,11 @@ use Closure;
  * The resolver returns the same array shape as a config entry, or null.
  *
  * Config is read on every lookup and accounts are not cached: building one is
- * cheap, a config change (in a test, say) applies at once, and credentials a
- * resolver returns are never kept past the send (rotation, long-running
- * workers). A resolver that queries a database may cache on its own side.
+ * cheap, a config change (in a test, say) applies at once, and the package
+ * keeps no credentials a resolver returns past the send (rotation,
+ * long-running workers). A Gateway you hold on to does keep its account, so
+ * ask for a new one after a change. A resolver that queries a database may
+ * cache on its own side.
  */
 final class AccountRepository
 {

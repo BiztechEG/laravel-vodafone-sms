@@ -156,6 +156,10 @@ VodafoneSms::using(['account_id' => '...', 'password' => '...', 'secret' => '...
     ->send($phone, $text);
 ```
 
+The resolver runs on every lookup; cache on your side if it queries a database. A gateway you keep in a variable
+keeps its account as it was (credentials, senders), so ask for a new one after a change. The package options and the
+log channel are read on every send.
+
 ## Notification channel
 
 ```php

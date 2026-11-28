@@ -130,6 +130,6 @@ class VodafoneSms
 
     private function gateway(Account $account): Gateway
     {
-        return new Gateway($account, fn () => $this->transport(), $this->events, ($this->log)(), ($this->options)());
+        return new Gateway($account, fn () => $this->transport(), $this->events, $this->log, $this->options);
     }
 }
