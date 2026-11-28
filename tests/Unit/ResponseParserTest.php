@@ -9,6 +9,7 @@ use BiztechEG\VodafoneSms\Enums\ErrorCategory;
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
 use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
+use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
 use BiztechEG\VodafoneSms\Exceptions\TransportException;
 use BiztechEG\VodafoneSms\Http\ResponseParser;
 use PHPUnit\Framework\TestCase;
@@ -101,5 +102,31 @@ XML;
 
         $this->expectException(TransportException::class);
         ResponseParser::parse($xml, 'main', Endpoint::Notification, self::submission(1));
+    }
+
+    public function test_an_unknown_result_status_keeps_its_raw_value(): void
+    {
+        $result = ResponseParser::parse(
+            '<SubmitSMSResponse><ResultStatus>NEW_THING</ResultStatus><Description>9999</Description></SubmitSMSResponse>',
+            'main', Endpoint::Notification, self::submission(),
+        );
+
+        $this->assertSame(ResultStatus::Unknown, $result->status);
+        $this->assertSame('NEW_THING', $result->rawStatus);
+        $this->assertFalse($result->accepted());
+        $this->assertStringContainsString('UNKNOWN: NEW_THING 9999', RequestRejectedException::for($result)->getMessage());
+    }
+
+    public function test_an_unknown_result_status_with_message_statuses_is_accepted(): void
+    {
+        $result = ResponseParser::parse(
+            '<SubmitSMSResponse><SMSStatus>SUBMITTED</SMSStatus><ResultStatus>PARTIAL_SUCCESS</ResultStatus></SubmitSMSResponse>',
+            'main', Endpoint::Notification, self::submission(1),
+        );
+
+        $this->assertTrue($result->accepted());
+        $this->assertTrue($result->successful());
+        $this->assertSame('PARTIAL_SUCCESS', $result->rawStatus);
+        $this->assertTrue($result->withoutTexts()->accepted());
     }
 }

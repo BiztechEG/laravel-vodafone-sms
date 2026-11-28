@@ -3,8 +3,10 @@
 namespace BiztechEG\VodafoneSms\Enums;
 
 /**
- * The status of a whole request. Only SUCCESS means the messages were
- * accepted; every other value means nothing in the request was sent.
+ * The status of a whole request. SUCCESS means the messages were accepted;
+ * every other known value means nothing in the request was sent. A value
+ * this version does not know becomes Unknown; SubmitResult keeps the raw
+ * text, and treats it as accepted when per-message statuses came with it.
  */
 enum ResultStatus: string
 {

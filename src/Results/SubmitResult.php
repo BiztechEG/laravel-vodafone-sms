@@ -14,7 +14,10 @@ use JsonSerializable;
 /**
  * Vodafone's answer to one request.
  *
- * accepted(): the request passed (ResultStatus SUCCESS).
+ * accepted(): the request passed: ResultStatus SUCCESS, or a ResultStatus
+ * this version does not know that still came with per-message SMSStatus
+ * values (those say what happened; treating it as refused would invite a
+ * retry that sends the messages twice).
  * successful(): it passed and every message was SUBMITTED.
  *
  * json_encode() gives metadata only (masked numbers, no texts), so a result
@@ -24,6 +27,8 @@ final class SubmitResult implements JsonSerializable
 {
     /** @var list<MessageResult> */
     public readonly array $messages;
+
+    private readonly bool $answeredPerMessage;
 
     /**
      * @param  list<SmsStatus>  $statuses  one per message, in request order
@@ -38,7 +43,11 @@ final class SubmitResult implements JsonSerializable
         public readonly ?int $rawCode = null,
         /** The code as a known enum case; null when absent or not known to this version. */
         public readonly ?ErrorCode $errorCode = null,
+        /** ResultStatus as Vodafone wrote it, kept for a value $status maps to Unknown. */
+        public readonly ?string $rawStatus = null,
     ) {
+        $this->answeredPerMessage = $statuses !== [];
+
         $results = [];
 
         foreach ($submission->messages as $index => $message) {
@@ -50,7 +59,8 @@ final class SubmitResult implements JsonSerializable
 
     public function accepted(): bool
     {
-        return $this->status === ResultStatus::Success;
+        return $this->status === ResultStatus::Success
+            || ($this->status === ResultStatus::Unknown && $this->answeredPerMessage);
     }
 
     public function successful(): bool
@@ -126,9 +136,10 @@ final class SubmitResult implements JsonSerializable
             $this->endpoint,
             new Submission($messages, $this->submission->reference),
             $this->status,
-            array_map(fn (MessageResult $result) => $result->status, $this->messages),
+            $this->answeredPerMessage ? array_map(fn (MessageResult $result) => $result->status, $this->messages) : [],
             $this->rawCode,
             $this->errorCode,
+            $this->rawStatus,
         );
     }
 

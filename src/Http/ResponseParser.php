@@ -79,6 +79,7 @@ final class ResponseParser
             statuses: $statuses,
             rawCode: $rawCode,
             errorCode: $rawCode === null ? null : ErrorCode::tryFrom($rawCode),
+            rawStatus: mb_substr($resultStatus, 0, 64),
         );
     }
 }

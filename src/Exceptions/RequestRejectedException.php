@@ -4,6 +4,7 @@ namespace BiztechEG\VodafoneSms\Exceptions;
 
 use BiztechEG\VodafoneSms\Enums\ErrorCategory;
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
 
 /**
@@ -37,6 +38,10 @@ class RequestRejectedException extends VodafoneSmsException
     private static function describe(SubmitResult $result): string
     {
         $message = sprintf('Vodafone SMS rejected the request (%s', $result->status->value);
+
+        if ($result->status === ResultStatus::Unknown && $result->rawStatus !== null && $result->rawStatus !== '') {
+            $message .= ': '.preg_replace('/[^A-Za-z0-9_ .-]/', '?', $result->rawStatus);
+        }
 
         if ($result->rawCode !== null) {
             $message .= ' '.$result->rawCode;
