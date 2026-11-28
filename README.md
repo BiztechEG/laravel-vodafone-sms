@@ -184,6 +184,10 @@ Notification::route('vodafone-sms', '01012345678')->notify(new LoginCode('4821')
 
 Each notification is one notification-interface request. To message many users at once, use `campaign()`.
 
+Unlike `send()`, the channel throws a `MessageNotSubmittedException` when Vodafone accepts the request but does not
+submit the message (`FAILED_TO_SUBMITTED`, `SUSPENDED`, `INVALID`). A queued notification therefore fails and is
+retried instead of counting as sent; `$e->retryable()` is true for `FAILED_TO_SUBMITTED` (a rate limit).
+
 ## Events
 
 | Event | When |

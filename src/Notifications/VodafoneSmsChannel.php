@@ -2,6 +2,7 @@
 
 namespace BiztechEG\VodafoneSms\Notifications;
 
+use BiztechEG\VodafoneSms\Exceptions\MessageNotSubmittedException;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
 use BiztechEG\VodafoneSms\VodafoneSms;
 use Illuminate\Notifications\Notification;
@@ -19,6 +20,10 @@ use LogicException;
  * Each notification is one notification-interface send. Do not notify
  * thousands of users with it: that is campaign traffic, so use
  * VodafoneSms::campaign() instead.
+ *
+ * Unlike send(), the channel throws when the message was not submitted
+ * (MessageNotSubmittedException), so a queued notification fails and is
+ * retried rather than counted as sent.
  */
 final class VodafoneSmsChannel
 {
@@ -54,7 +59,13 @@ final class VodafoneSmsChannel
             $gateway = $gateway->sender($message->sender);
         }
 
-        return $gateway->send($to, $message->content, $message->reference);
+        $result = $gateway->send($to, $message->content, $message->reference);
+
+        if (! $result->successful()) {
+            throw new MessageNotSubmittedException($result);
+        }
+
+        return $result;
     }
 
     private function route(object $notifiable, Notification $notification): ?string

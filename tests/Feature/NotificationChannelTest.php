@@ -2,6 +2,8 @@
 
 namespace BiztechEG\VodafoneSms\Tests\Feature;
 
+use BiztechEG\VodafoneSms\Enums\SmsStatus;
+use BiztechEG\VodafoneSms\Exceptions\MessageNotSubmittedException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Notifications\VodafoneSmsChannel;
 use BiztechEG\VodafoneSms\Notifications\VodafoneSmsMessage;
@@ -63,5 +65,34 @@ final class NotificationChannelTest extends TestCase
         $message = VodafoneSmsMessage::create('a')->content('b')->account('x')->sender('y')->reference('z')->to('010');
 
         $this->assertSame(['b', 'x', 'y', 'z', '010'], [$message->content, $message->account, $message->sender, $message->reference, $message->to]);
+    }
+
+    public function test_a_message_that_was_not_submitted_fails_the_notification(): void
+    {
+        VodafoneSms::fake()->nextStatuses(SmsStatus::FailedToSubmit);
+
+        $e = $this->assertRaises(
+            fn () => (new SmsUser('01012345678'))->notify(new OtpNotification('4821')),
+            MessageNotSubmittedException::class,
+            'FAILED_TO_SUBMITTED',
+        );
+
+        $this->assertInstanceOf(MessageNotSubmittedException::class, $e);
+        $this->assertTrue($e->retryable());
+        $this->assertStringNotContainsString('4821', $e->getMessage());
+    }
+
+    public function test_a_suspended_or_invalid_message_is_not_retryable(): void
+    {
+        VodafoneSms::fake()->nextStatuses(SmsStatus::Invalid);
+
+        $e = $this->assertRaises(
+            fn () => Notification::route('vodafone-sms', '01012345678')->notify(new PlainNotification('hi')),
+            MessageNotSubmittedException::class,
+            'INVALID',
+        );
+
+        $this->assertInstanceOf(MessageNotSubmittedException::class, $e);
+        $this->assertFalse($e->retryable());
     }
 }
