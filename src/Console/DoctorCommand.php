@@ -6,6 +6,7 @@ use BiztechEG\VodafoneSms\Accounts\Account;
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
 use BiztechEG\VodafoneSms\VodafoneSms;
 use Illuminate\Console\Command;
+use Illuminate\Log\Logger;
 use Illuminate\Log\LogManager;
 use Throwable;
 
@@ -24,6 +25,7 @@ final class DoctorCommand extends Command
 
     public function handle(VodafoneSms $sms): int
     {
+        $this->failures = $this->warnings = 0;
         $config = (array) config('vodafone-sms', []);
         $driver = (string) ($config['driver'] ?? 'vodafone');
 
@@ -161,9 +163,10 @@ final class DoctorCommand extends Command
      * Laravel's LogManager answers a channel it cannot build with its
      * emergency logger instead of an error, and the package ignores a channel
      * that throws, so a broken log_channel would otherwise go unnoticed. The
-     * channel is therefore built here without that fallback (and each member
-     * of a stack on its own, since a stack falls back member by member). A
-     * channel already built at runtime, with Log::build() say, is fine.
+     * channel is therefore built here the way LogManager::get() builds it,
+     * resolve() then its taps, without that fallback (and each member of a
+     * stack on its own, since a stack falls back member by member). A channel
+     * already built at runtime, with Log::build() say, is fine.
      */
     private function checkLogChannel(mixed $channel): void
     {
@@ -214,7 +217,8 @@ final class DoctorCommand extends Command
 
         try {
             if ($manager instanceof LogManager) {
-                (new \ReflectionMethod($manager, 'resolve'))->invoke($manager, $channel);
+                $logger = (new \ReflectionMethod($manager, 'resolve'))->invoke($manager, $channel);
+                (new \ReflectionMethod($manager, 'tap'))->invoke($manager, $channel, new Logger($logger, $this->laravel->make('events')));
             } elseif (is_object($manager) && method_exists($manager, 'channel')) {
                 $manager->channel($channel);
             }

@@ -62,6 +62,28 @@ final class CommandsTest extends TestCase
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('the stack [loop] contains itself')->assertFailed();
     }
 
+    public function test_doctor_fails_a_log_channel_whose_tap_throws(): void
+    {
+        $this->app->bind('throwing-tap', fn () => new class
+        {
+            public function __invoke(mixed ...$arguments): void
+            {
+                throw new \RuntimeException('tap boom');
+            }
+        });
+        config()->set('logging.channels.tapped', ['driver' => 'monolog', 'handler' => NullHandler::class, 'tap' => ['throwing-tap']]);
+        config()->set('logging.channels.tapped-stack', ['driver' => 'stack', 'channels' => ['single', 'tapped']]);
+
+        config()->set('vodafone-sms.log_channel', 'tapped');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [tapped]: [tapped] cannot be built (RuntimeException)')->assertFailed();
+
+        config()->set('vodafone-sms.log_channel', 'tapped-stack');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log_channel [tapped-stack]: [tapped] cannot be built')->assertFailed();
+
+        config()->set('logging.channels.tapped.tap', []);
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: tapped-stack')->assertSuccessful();
+    }
+
     public function test_doctor_accepts_a_log_channel_built_at_runtime(): void
     {
         Log::build(['driver' => 'monolog', 'handler' => NullHandler::class]);
