@@ -89,7 +89,8 @@ final class CampaignResult
      * Messages that certainly did not go out and can be sent again later:
      * those in skipped chunks and in chunks Vodafone refused, and those it
      * answered FAILED_TO_SUBMITTED (a rate limit). Chunks that ended in a
-     * transport error are left out, because they may have been sent.
+     * transport error (an UnknownOutcomeException included) are left out,
+     * because they may have been sent.
      *
      * @return list<SmsMessage>
      */

@@ -19,6 +19,8 @@ use JsonSerializable;
  * values (those say what happened; treating it as refused would invite a
  * retry that sends the messages twice).
  * successful(): it passed and every message was SUBMITTED.
+ * outcomeUnknown(): a ResultStatus this version does not know, with neither
+ * SMSStatus values nor an error code, so it may or may not have been sent.
  *
  * json_encode() gives metadata only (masked numbers, no texts), so a result
  * that reaches a log or a recorder such as Telescope leaks no OTP.
@@ -61,6 +63,11 @@ final class SubmitResult implements JsonSerializable
     {
         return $this->status === ResultStatus::Success
             || ($this->status === ResultStatus::Unknown && $this->answeredPerMessage);
+    }
+
+    public function outcomeUnknown(): bool
+    {
+        return $this->status === ResultStatus::Unknown && ! $this->answeredPerMessage && $this->rawCode === null;
     }
 
     public function successful(): bool

@@ -17,6 +17,7 @@ use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
 use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
 use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
 use BiztechEG\VodafoneSms\Exceptions\TransportException;
+use BiztechEG\VodafoneSms\Exceptions\UnknownOutcomeException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Http\SecureHash;
 use BiztechEG\VodafoneSms\Http\XmlPayload;
@@ -422,5 +423,31 @@ final class GatewayTest extends TestCase
         $this->assertSame(3, $result->submittedCount());
         $this->assertCount(3, $sms->submissions());
         $this->assertTrue(VodafoneSms::send('01000000004', 'x')->successful());
+    }
+
+    public function test_an_unknown_status_with_nothing_else_may_have_been_sent(): void
+    {
+        $this->fakeVodafoneHttp('<SubmitSMSResponse><ResultStatus>PENDING</ResultStatus></SubmitSMSResponse>');
+        Event::fake([SmsRequestRejected::class]);
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), UnknownOutcomeException::class, 'PENDING');
+
+        $this->assertInstanceOf(TransportException::class, $e);
+        $this->assertSame('PENDING', $e->result->rawStatus);
+        Event::assertNotDispatched(SmsRequestRejected::class);
+    }
+
+    public function test_a_campaign_stops_on_an_unknown_outcome_and_does_not_offer_it_for_a_resend(): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', 1);
+        $http = $this->fakeVodafoneHttp('<SubmitSMSResponse><ResultStatus>PENDING</ResultStatus></SubmitSMSResponse>');
+
+        $result = VodafoneSms::campaign(['01000000001', '01000000002'], 'x');
+
+        $http->assertSentCount(1);
+        $this->assertInstanceOf(UnknownOutcomeException::class, $result->chunks[0]->error);
+        $this->assertNull($result->chunks[0]->rejection());
+        $this->assertTrue($result->chunks[1]->skipped);
+        $this->assertSame(['201000000002'], array_map(fn (SmsMessage $m) => $m->to, $result->unsent()));
     }
 }

@@ -16,6 +16,7 @@ use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
 use BiztechEG\VodafoneSms\Exceptions\RequestRejectedException;
 use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
 use BiztechEG\VodafoneSms\Exceptions\TransportException;
+use BiztechEG\VodafoneSms\Exceptions\UnknownOutcomeException;
 use BiztechEG\VodafoneSms\Results\CampaignChunk;
 use BiztechEG\VodafoneSms\Results\CampaignResult;
 use BiztechEG\VodafoneSms\Results\SubmitResult;
@@ -361,6 +362,12 @@ final class Gateway
         }
 
         $context += ['status' => $result->status, 'code' => $result->rawCode];
+
+        if ($result->outcomeUnknown()) {
+            $this->log->warning('unknown-outcome', $context);
+
+            throw new UnknownOutcomeException($result);
+        }
 
         if (! $result->accepted()) {
             $this->log->warning('rejected', $context);

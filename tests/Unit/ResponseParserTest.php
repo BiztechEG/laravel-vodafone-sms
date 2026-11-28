@@ -114,6 +114,7 @@ XML;
         $this->assertSame(ResultStatus::Unknown, $result->status);
         $this->assertSame('NEW_THING', $result->rawStatus);
         $this->assertFalse($result->accepted());
+        $this->assertFalse($result->outcomeUnknown(), 'an error code says it was refused');
         $this->assertStringContainsString('UNKNOWN: NEW_THING 9999', RequestRejectedException::for($result)->getMessage());
     }
 
@@ -126,6 +127,7 @@ XML;
 
         $this->assertTrue($result->accepted());
         $this->assertTrue($result->successful());
+        $this->assertFalse($result->outcomeUnknown());
         $this->assertSame('PARTIAL_SUCCESS', $result->rawStatus);
         $this->assertTrue($result->withoutTexts()->accepted());
     }

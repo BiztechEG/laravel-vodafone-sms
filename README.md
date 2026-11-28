@@ -112,6 +112,7 @@ not go out (skipped, refused, or `FAILED_TO_SUBMITTED`), ready to send again lat
 | A setting is missing (secret, default sender, unknown account) | `ConfigurationException`; nothing sent |
 | Vodafone refused the whole request | `RequestRejectedException` with `errorCode()` (an `ErrorCode` enum with `description()`, `hint()` and `category()`). Bad credentials, Secure Hash or IP give its subclass `AuthenticationException` |
 | No usable answer (network, timeout, HTTP error, not XML) | `TransportException`; the message **may** have been sent. It is not chained, and credentials are cut out of its message. Other errors (a bug, `Http::preventStrayRequests()` in a test) are thrown as they are |
+| Vodafone answered a status this version does not know, with no per-message status and no error code | `UnknownOutcomeException`, a `TransportException`: the message **may** have been sent |
 | Vodafone accepted the request | a `SubmitResult`: `messages` holds each message's `SmsStatus` (`Submitted`, `FailedToSubmit` (rate limit, retry later), `Suspended`, `Invalid`) |
 
 A request is never retried by the package: after a timeout, a retry could deliver the SMS twice. Retry in your queue
