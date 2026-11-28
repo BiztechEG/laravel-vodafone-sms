@@ -22,7 +22,9 @@ use Illuminate\Http\Client\Factory;
  * the password in the body.
  *
  * A request is never retried here: a timeout does not tell whether Vodafone
- * accepted it, and a retry could send the SMS twice.
+ * accepted it, and a retry could send the SMS twice. Redirects are not
+ * followed either: a 307 or 308 would post the body, password included, to
+ * whatever address the answer names.
  */
 final class HttpTransport implements Transport
 {
@@ -40,12 +42,16 @@ final class HttpTransport implements Transport
                 ->timeout($account->timeout)
                 ->connectTimeout($account->connectTimeout)
                 ->withOptions(['crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT])
+                ->withoutRedirecting()
                 ->accept('application/xml')
                 ->withBody($body, 'application/xml; charset=UTF-8')
                 ->post($endpoint->url($account->baseUrl));
         } catch (ConnectionException $e) {
             // Not chained: the previous exception carries the request, body included.
             throw new TransportException('Could not reach Vodafone SMS: '.self::firstLine($e->getMessage()));
+        } catch (\Throwable $e) {
+            // Any other client error (Guzzle's, a middleware's): not chained either.
+            throw new TransportException('Vodafone SMS request failed ('.$e::class.'): '.self::firstLine($e->getMessage()));
         }
 
         try {

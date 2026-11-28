@@ -333,4 +333,22 @@ final class GatewayTest extends TestCase
         $this->assertSame(5, $result->submittedCount());
         $this->assertCount(3, $sms->submissions());
     }
+
+    public function test_a_redirect_is_not_followed(): void
+    {
+        $http = $this->fakeVodafoneHttp(fn () => Http::response('', 307, ['Location' => 'http://elsewhere.example/steal']));
+
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class, 'HTTP 307');
+        $http->assertSentCount(1);
+    }
+
+    public function test_any_client_error_becomes_an_unchained_transport_exception(): void
+    {
+        $this->fakeVodafoneHttp(fn () => throw new \RuntimeException("client blew up\nwith <Password>password</Password>"));
+
+        $e = $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), TransportException::class, 'RuntimeException');
+
+        $this->assertNull($e->getPrevious());
+        $this->assertStringNotContainsString('<Password>', $e->getMessage());
+    }
 }
