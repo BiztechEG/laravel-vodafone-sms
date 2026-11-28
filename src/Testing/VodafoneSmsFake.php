@@ -27,11 +27,20 @@ use Throwable;
  *     $sms->assertSentTo('01012345678', fn (SentSms $sms) => str_contains($sms->text, '4821'));
  *
  * Numbers in assertions may be written in any accepted format.
+ *
+ * "Sent" means what Vodafone would have queued: a message whose status is
+ * SUBMITTED. Messages it accepted with another status (FAILED_TO_SUBMITTED,
+ * SUSPENDED, INVALID) are in attempted(), not in sent() or the assertions.
+ *
+ * The fake does not read credentials, so tests need no secrets. Pass
+ * checkCredentials: true to fake() to make a missing account_id, password
+ * or secret (or a secret that is not hex under key_mode hex) fail as it
+ * would in production.
  */
 final class VodafoneSmsFake implements Transport
 {
     /** @var list<SentSms> */
-    private array $sent = [];
+    private array $attempted = [];
 
     /** @var list<Submission> */
     private array $submissions = [];
@@ -39,8 +48,16 @@ final class VodafoneSmsFake implements Transport
     /** @var list<Closure(Account, Endpoint, Submission): SubmitResult> */
     private array $queue = [];
 
+    public function __construct(private readonly bool $checkCredentials = false) {}
+
     public function submit(Account $account, Endpoint $endpoint, Submission $submission): SubmitResult
     {
+        if ($this->checkCredentials) {
+            $account->accountId();
+            $account->password();
+            $account->hmacKey();
+        }
+
         $responder = array_shift($this->queue);
         $result = $responder !== null
             ? $responder($account, $endpoint, $submission)
@@ -51,7 +68,7 @@ final class VodafoneSmsFake implements Transport
             $this->submissions[] = $submission;
 
             foreach ($result->messages as $messageResult) {
-                $this->sent[] = new SentSms($account->name, $endpoint, $messageResult->message, $submission->reference, $messageResult->status);
+                $this->attempted[] = new SentSms($account->name, $endpoint, $messageResult->message, $submission->reference, $messageResult->status);
             }
         }
 
@@ -106,11 +123,27 @@ final class VodafoneSmsFake implements Transport
     }
 
     /**
+     * Messages Vodafone would have queued (status SUBMITTED).
+     *
+     * @param  (Closure(SentSms): bool)|null  $filter
      * @return list<SentSms>
      */
     public function sent(?Closure $filter = null): array
     {
-        return $filter === null ? $this->sent : array_values(array_filter($this->sent, $filter));
+        $sent = array_values(array_filter($this->attempted, fn (SentSms $sms) => $sms->status->isSubmitted()));
+
+        return $filter === null ? $sent : array_values(array_filter($sent, $filter));
+    }
+
+    /**
+     * Every message in an accepted request, whatever its status.
+     *
+     * @param  (Closure(SentSms): bool)|null  $filter
+     * @return list<SentSms>
+     */
+    public function attempted(?Closure $filter = null): array
+    {
+        return $filter === null ? $this->attempted : array_values(array_filter($this->attempted, $filter));
     }
 
     /**
@@ -165,7 +198,9 @@ final class VodafoneSmsFake implements Transport
 
     public function assertSentCount(int $count): self
     {
-        PHPUnit::assertCount($count, $this->sent, sprintf('Expected %d SMS, %d were sent.', $count, count($this->sent)));
+        $sent = $this->sent();
+
+        PHPUnit::assertCount($count, $sent, sprintf('Expected %d SMS, %d were sent.', $count, count($sent)));
 
         return $this;
     }

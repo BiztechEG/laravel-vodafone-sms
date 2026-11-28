@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static string normalize(string $number, bool $allowInternational = false)
  * @method static void resolveAccountsUsing(?\Closure $resolver)
  * @method static \BiztechEG\VodafoneSms\Accounts\AccountRepository accounts()
- * @method static \BiztechEG\VodafoneSms\Testing\VodafoneSmsFake fake()
+ * @method static \BiztechEG\VodafoneSms\Testing\VodafoneSmsFake fake(bool $checkCredentials = false)
  * @method static void useTransport(?\BiztechEG\VodafoneSms\Contracts\Transport $transport)
  *
  * @see \BiztechEG\VodafoneSms\VodafoneSms

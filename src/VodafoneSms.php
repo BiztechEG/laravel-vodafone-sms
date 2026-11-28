@@ -89,10 +89,12 @@ class VodafoneSms
     /**
      * Swap the transport for a fake that records sends and answers SUCCESS
      * (or what you script). Validation, normalization and events still run.
+     * With $checkCredentials, a missing or malformed credential fails as it
+     * would in production.
      */
-    public function fake(): VodafoneSmsFake
+    public function fake(bool $checkCredentials = false): VodafoneSmsFake
     {
-        $fake = new VodafoneSmsFake;
+        $fake = new VodafoneSmsFake($checkCredentials);
         $this->override = $fake;
 
         return $fake;

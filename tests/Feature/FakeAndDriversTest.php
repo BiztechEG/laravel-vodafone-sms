@@ -75,7 +75,11 @@ final class FakeAndDriversTest extends TestCase
         $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'c'), TransportException::class);
         $this->assertTrue(VodafoneSms::send('01012345678', 'd')->successful());
 
-        $sms->assertSentCount(2); // the rejected and the failed request sent nothing
+        // a was refused, b was accepted but FAILED_TO_SUBMITTED, c never arrived: only d was sent.
+        $sms->assertSentCount(1);
+        $this->assertCount(2, $sms->attempted());
+        $this->assertSame(SmsStatus::FailedToSubmit, $sms->attempted()[0]->status);
+        $sms->assertNotSent(fn (SentSms $s) => $s->text === 'b');
     }
 
     public function test_fake_assertion_failures_are_reported(): void
@@ -143,5 +147,27 @@ final class FakeAndDriversTest extends TestCase
     {
         $this->assertSame(1, VodafoneSms::analyze('مرحبا')->segments);
         $this->assertSame('201012345678', VodafoneSms::normalize('01012345678'));
+    }
+
+    public function test_the_fake_can_check_credentials(): void
+    {
+        config()->set('vodafone-sms.accounts.main.secret', null);
+
+        VodafoneSms::fake();
+        VodafoneSms::send('01012345678', 'x');
+
+        $sms = VodafoneSms::fake(checkCredentials: true);
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), ConfigurationException::class, 'secret is not set');
+        $sms->assertNothingSent();
+    }
+
+    public function test_a_checking_fake_catches_a_bad_hex_secret(): void
+    {
+        config()->set('vodafone-sms.accounts.main.key_mode', 'hex');
+        config()->set('vodafone-sms.accounts.main.secret', 'not-hex');
+
+        VodafoneSms::fake(checkCredentials: true);
+
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), ConfigurationException::class, 'not a hex string');
     }
 }

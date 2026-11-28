@@ -111,7 +111,8 @@ return [
         'chunk_size' => 1000,
 
         /*
-         | Send once per number when a campaign lists a number twice.
+         | Drop a message that repeats an earlier one in the same campaign (same
+         | number, sender and text). Personalised texts to one number are kept.
          */
         'dedupe' => true,
     ],

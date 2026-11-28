@@ -8,8 +8,9 @@ use several accounts and sender names, and test it all without sending a single 
 ## Features
 
 - **Several accounts, several senders.** Each account has its own credentials and its own list of sender names, with
-  aliases (`otp`, `promo`) so app code asks for a purpose, not a brand string. A sender the account does not have is
-  refused before anything is sent. Accounts can also come from your database (one per tenant).
+  aliases (`otp`, `promo`) so app code asks for a purpose, not a brand string. Once the list is filled in, a sender
+  the account does not have is refused before anything is sent (an empty list allows any name;
+  `vodafone-sms:doctor` warns about it). Accounts can also come from your database (one per tenant).
 - **Notification and campaign interfaces, kept apart.** Vodafone suspends accounts that send campaign traffic through
   the notification interface. `send()` refuses more than a handful of messages; `campaign()` uses the campaign
   interface and splits any list into requests of 1000.
@@ -229,7 +230,12 @@ $sms->nextStatuses(SmsStatus::FailedToSubmit);
 $sms->throwNext(new TransportException('timeout'));
 ```
 
-The fake still validates numbers, texts and senders, and fires the events. It needs no credentials.
+The fake still validates numbers, texts and senders, and fires the events. "Sent" means `SUBMITTED`: messages
+answered with another status (scripted with `nextStatuses()`) are in `$sms->attempted()`, not in the assertions.
+
+The fake needs no credentials, so CI needs no secrets. `VodafoneSms::fake(checkCredentials: true)` makes a missing
+`account_id`, `password` or `secret` fail as it would in production; `vodafone-sms:doctor` checks the real ones on
+the server.
 
 ## Helpers
 
