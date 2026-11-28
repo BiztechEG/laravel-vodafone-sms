@@ -97,6 +97,7 @@ enum ErrorCode: int
             self::SenderNotDefined => 'Use a sender name Vodafone assigned to this account.',
             self::InterfaceNotAccessible => 'Ask Vodafone to enable this interface (notification or campaign) for the account.',
             self::InternationalNotAllowed => 'The account is local-only: send to Egyptian numbers.',
+            self::TooManyMessages => 'The account MaxSms is below the size of this request: lower campaign.chunk_size (or notification.max_messages).',
             default => null,
         };
     }

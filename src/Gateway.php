@@ -7,6 +7,8 @@ use BiztechEG\VodafoneSms\Contracts\Transport;
 use BiztechEG\VodafoneSms\Data\SmsMessage;
 use BiztechEG\VodafoneSms\Data\Submission;
 use BiztechEG\VodafoneSms\Enums\Endpoint;
+use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Events\AccountSuspended;
 use BiztechEG\VodafoneSms\Events\SmsRequestRejected;
 use BiztechEG\VodafoneSms\Events\SmsSubmitted;
@@ -115,9 +117,10 @@ final class Gateway
      * SmsMessage objects. Split into requests of campaign.chunk_size; invalid
      * messages and repeats are dropped and reported, not thrown.
      *
-     * The remaining chunks are skipped after an authentication or account
-     * error, a transport error, a SUSPENDED answer, or a chunk refused
-     * entirely by the rate limit. CampaignResult::unsent() lists what can be
+     * The remaining chunks are skipped after an authentication, account or
+     * interface error, 9001 (MaxSms), a rejection without a known code, a
+     * transport error, a SUSPENDED answer, or a chunk refused entirely by the
+     * rate limit. CampaignResult::unsent() lists what can be
      * sent again later.
      *
      * @param  iterable<string|int|\Stringable|SmsMessage>  $recipients  numbers (an int from a numeric
@@ -195,7 +198,7 @@ final class Gateway
                 $stop = $result->suspended() || self::rateLimited($result);
             } catch (RequestRejectedException $e) {
                 $chunks[] = new CampaignChunk($index, $submission, $e->result, $e);
-                $stop = $e->category()?->needsAttention() ?? false;
+                $stop = self::repeatsForEveryChunk($e);
             } catch (TransportException $e) {
                 $chunks[] = new CampaignChunk($index, $submission, error: $e);
                 $stop = true;
@@ -296,6 +299,22 @@ final class Gateway
             $text,
             $this->account->resolveSender($message->sender ?? $this->sender),
         );
+    }
+
+    /**
+     * A rejection every later chunk would get too: a credentials, account or
+     * interface problem, a MaxSms below the chunk size (9001), or an answer
+     * this package cannot place. Only a rejection known to be about this
+     * chunk's content (a bad number, say) lets the campaign go on.
+     */
+    private static function repeatsForEveryChunk(RequestRejectedException $e): bool
+    {
+        $category = $e->category();
+
+        return $category === null
+            || $category->needsAttention()
+            || $e->errorCode() === ErrorCode::TooManyMessages
+            || $e->result->status === ResultStatus::InaccessibleInterface;
     }
 
     private static function rateLimited(SubmitResult $result): bool

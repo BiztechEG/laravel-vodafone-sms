@@ -4,6 +4,7 @@ namespace BiztechEG\VodafoneSms\Tests\Feature;
 
 use BiztechEG\VodafoneSms\Data\SmsMessage;
 use BiztechEG\VodafoneSms\Enums\ErrorCode;
+use BiztechEG\VodafoneSms\Enums\ResultStatus;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
 use BiztechEG\VodafoneSms\Events\AccountSuspended;
 use BiztechEG\VodafoneSms\Exceptions\AuthenticationException;
@@ -11,11 +12,13 @@ use BiztechEG\VodafoneSms\Exceptions\InvalidMessageException;
 use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
 use BiztechEG\VodafoneSms\Exceptions\TransportException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
+use BiztechEG\VodafoneSms\Results\SubmitResult;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class CampaignTest extends TestCase
 {
@@ -233,5 +236,44 @@ final class CampaignTest extends TestCase
         VodafoneSms::fake();
 
         $this->assertRaises(fn () => VodafoneSms::campaign([['01012345678']], 'hi'), InvalidMessageException::class, 'array given');
+    }
+
+    /**
+     * @return array<string, array{int|null, ResultStatus}>
+     */
+    public static function rejectionsEveryChunkWouldGet(): array
+    {
+        return [
+            '9001 MaxSms' => [9001, ResultStatus::InvalidRequest],
+            'no code' => [null, ResultStatus::GenericError],
+            'unknown code' => [9999, ResultStatus::InvalidRequest],
+            'inaccessible interface' => [null, ResultStatus::InaccessibleInterface],
+        ];
+    }
+
+    #[DataProvider('rejectionsEveryChunkWouldGet')]
+    public function test_a_rejection_every_chunk_would_get_stops_the_campaign(?int $code, ResultStatus $status): void
+    {
+        $this->useChunkSize(2);
+        $fake = VodafoneSms::fake();
+        $fake->respondUsing(fn ($account, $endpoint, $submission) => new SubmitResult(
+            $account->name, $endpoint, $submission, $status, [], $code, $code === null ? null : ErrorCode::tryFrom($code),
+        ));
+
+        $result = VodafoneSms::campaign(self::numbers(6), 'promo');
+
+        $this->assertSame([false, true, true], array_map(fn ($c) => $c->skipped, $result->chunks));
+        $this->assertCount(6, $result->unsent());
+    }
+
+    public function test_a_rejection_about_one_chunk_lets_the_campaign_go_on(): void
+    {
+        $this->useChunkSize(2);
+        VodafoneSms::fake()->rejectNext(ErrorCode::InvalidMsisdn);
+
+        $result = VodafoneSms::campaign(self::numbers(6), 'promo');
+
+        $this->assertSame([false, false, false], array_map(fn ($c) => $c->skipped, $result->chunks));
+        $this->assertSame(4, $result->submittedCount());
     }
 }
