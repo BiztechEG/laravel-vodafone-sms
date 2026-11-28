@@ -385,7 +385,8 @@ final class Gateway
      * Events fire after Vodafone has answered, so a listener that throws must
      * not turn a delivered SMS into an exception (a caller would retry and
      * send it twice) or lose the rest of a campaign. Its exception is
-     * reported to the app's handler instead.
+     * reported to the app's handler instead, and a handler that throws in
+     * turn is ignored for the same reason (SafeLog never throws).
      */
     private function fire(object $event): void
     {
@@ -393,7 +394,12 @@ final class Gateway
             ($this->events)()->dispatch($event);
         } catch (\Throwable $e) {
             $this->log->warning('listener-failed', ['error' => $e::class]);
-            report($e);
+
+            try {
+                report($e);
+            } catch (\Throwable) {
+                // Nothing more can be done without risking the send.
+            }
         }
     }
 }

@@ -201,7 +201,7 @@ retried instead of counting as sent; `$e->retryable()` is true for `FAILED_TO_SU
 | `Events\AccountSuspended` | A message came back `SUSPENDED`: alert someone |
 
 A listener that throws does not fail the send (the SMS has already gone out); its exception is reported to your
-exception handler.
+exception handler. A log channel or exception handler that throws in turn is ignored for the same reason.
 
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
 A listener in the same process sees the SMS texts. A queued listener gets the result with every text blanked, so an

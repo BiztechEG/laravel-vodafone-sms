@@ -22,6 +22,7 @@ use BiztechEG\VodafoneSms\Http\SecureHash;
 use BiztechEG\VodafoneSms\Http\XmlPayload;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use GuzzleHttp\Exception\TransferException;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
@@ -387,5 +388,39 @@ final class GatewayTest extends TestCase
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString('without a matching fake', $e->getMessage());
         }
+    }
+
+    public function test_a_campaign_survives_a_throwing_listener_logger_and_exception_handler(): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', 1);
+        config()->set('vodafone-sms.log_channel', 'stack');
+        Log::listen(fn () => throw new \RuntimeException('logger boom'));
+        Event::listen(SmsSubmitted::class, fn () => throw new \RuntimeException('listener boom'));
+        $this->app->instance(ExceptionHandler::class, new class implements ExceptionHandler
+        {
+            public function report(\Throwable $e): void
+            {
+                throw new \RuntimeException('handler boom');
+            }
+
+            public function shouldReport(\Throwable $e): bool
+            {
+                return true;
+            }
+
+            public function render($request, \Throwable $e): never
+            {
+                throw $e;
+            }
+
+            public function renderForConsole($output, \Throwable $e): void {}
+        });
+        $sms = VodafoneSms::fake();
+
+        $result = VodafoneSms::campaign(['01000000001', '01000000002', '01000000003'], 'x');
+
+        $this->assertSame(3, $result->submittedCount());
+        $this->assertCount(3, $sms->submissions());
+        $this->assertTrue(VodafoneSms::send('01000000004', 'x')->successful());
     }
 }

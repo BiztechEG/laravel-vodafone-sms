@@ -11,6 +11,10 @@ use Psr\Log\LoggerInterface;
  *
  * No channel configured (vodafone-sms.log_channel) = no logging.
  *
+ * It never throws: it logs after Vodafone has answered, and a broken log
+ * channel must not turn a delivered SMS into an exception (a caller would
+ * retry and send it twice) or lose the rest of a campaign.
+ *
  * @internal
  */
 final class SafeLog
@@ -29,7 +33,11 @@ final class SafeLog
      */
     public function info(string $event, array $context = []): void
     {
-        $this->logger?->info('vodafone-sms.'.$event, $this->filter($context));
+        try {
+            $this->logger?->info('vodafone-sms.'.$event, $this->filter($context));
+        } catch (\Throwable) {
+            // See the class docblock.
+        }
     }
 
     /**
@@ -37,7 +45,11 @@ final class SafeLog
      */
     public function warning(string $event, array $context = []): void
     {
-        $this->logger?->warning('vodafone-sms.'.$event, $this->filter($context));
+        try {
+            $this->logger?->warning('vodafone-sms.'.$event, $this->filter($context));
+        } catch (\Throwable) {
+            // See the class docblock.
+        }
     }
 
     /**
