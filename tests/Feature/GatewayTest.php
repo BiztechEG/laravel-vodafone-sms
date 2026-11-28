@@ -19,11 +19,13 @@ use BiztechEG\VodafoneSms\Exceptions\SenderNotAllowedException;
 use BiztechEG\VodafoneSms\Exceptions\TransportException;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Http\SecureHash;
+use BiztechEG\VodafoneSms\Http\XmlPayload;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class GatewayTest extends TestCase
 {
@@ -235,5 +237,65 @@ final class GatewayTest extends TestCase
         $this->assertSame('201012345678', $submission->messages[0]->to);
         $this->assertSame('TenderOffers', $submission->messages[0]->sender);
         $http->assertNothingSent();
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function unsendableTexts(): array
+    {
+        return [
+            'U+FFFF' => ["a\u{FFFF}b"],
+            'U+FFFE' => ["a\u{FFFE}b"],
+            'C1 control' => ["a\u{0085}b"],
+            'DEL' => ["a\x7Fb"],
+            'NUL' => ["a\x00b"],
+            'escape' => ["a\x1Bb"],
+        ];
+    }
+
+    #[DataProvider('unsendableTexts')]
+    public function test_texts_xml_cannot_carry_are_refused(string $text): void
+    {
+        $sms = VodafoneSms::fake();
+
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', $text), InvalidMessageException::class, 'control characters');
+        $sms->assertNothingSent();
+    }
+
+    public function test_an_unsendable_text_is_dropped_from_a_campaign_not_the_whole_chunk(): void
+    {
+        $sms = VodafoneSms::fake();
+
+        $result = VodafoneSms::campaign([
+            SmsMessage::make('01012345678', "bad \u{FFFF}"),
+            SmsMessage::make('01112345678', 'good'),
+        ]);
+
+        $this->assertCount(1, $result->invalid);
+        $this->assertSame(1, $result->submittedCount());
+        $sms->assertSentTo('01112345678');
+    }
+
+    public function test_every_accepted_text_makes_well_formed_xml(): void
+    {
+        $texts = ["tab\tnew\nline\r\n", 'كود التفعيل 4821', 'emoji 😀 & <tag> "q" \'a\'', "\u{FDD0} \u{FFFD} \u{1F600}", '{[~]}|^€\\'];
+
+        foreach ($texts as $text) {
+            $submission = VodafoneSms::prepare([SmsMessage::make('01012345678', $text)], "ref & <x> \u{00E9}");
+            $xml = XmlPayload::build('1', 'p&w<d>', 'HASH', $submission);
+
+            $document = new \DOMDocument;
+            $this->assertTrue(@$document->loadXML($xml), 'Not well-formed for: '.$text);
+            $this->assertSame($text, $document->getElementsByTagName('SMSText')->item(0)?->textContent);
+        }
+    }
+
+    public function test_a_reference_xml_cannot_carry_is_refused(): void
+    {
+        VodafoneSms::fake();
+
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x', "ref\u{FFFF}"), InvalidMessageException::class, 'reference');
+        $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x', "ref\xC3"), InvalidMessageException::class, 'reference');
     }
 }

@@ -34,6 +34,14 @@ use Illuminate\Support\Str;
 final class Gateway
 {
     /**
+     * Characters no handset shows: C0 controls other than tab, newline and
+     * carriage return, DEL, and the C1 controls, plus U+FFFE and U+FFFF,
+     * which XML 1.0 cannot carry at all (one of them would break the whole
+     * request, and in a campaign the whole chunk).
+     */
+    private const UNSENDABLE = '/[\x{00}-\x{08}\x{0B}\x{0C}\x{0E}-\x{1F}\x{7F}-\x{9F}\x{FFFE}\x{FFFF}]/u';
+
+    /**
      * @param  Closure(): Transport  $transport  resolved on every send, so a fake swapped in later is used
      * @param  Closure(): Dispatcher  $events  resolved on every send, so Event::fake() after this point still applies
      * @param  array{notification_max: int, chunk_size: int, dedupe: bool, auto_reference: bool}  $options
@@ -255,9 +263,8 @@ final class Gateway
             throw new InvalidMessageException('The SMS text is not valid UTF-8.');
         }
 
-        // XML 1.0 cannot carry these, and no handset shows them.
-        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text)) {
-            throw new InvalidMessageException('The SMS text contains control characters.');
+        if (preg_match(self::UNSENDABLE, $text)) {
+            throw new InvalidMessageException('The SMS text contains control characters or non-characters.');
         }
 
         $max = $this->account->maxSegments;
@@ -302,8 +309,8 @@ final class Gateway
             return $this->options['auto_reference'] ? (string) Str::ulid() : null;
         }
 
-        if (preg_match('/[\x00-\x1F\x7F]/', $reference)) {
-            throw new InvalidMessageException('The reference contains control characters.');
+        if (! mb_check_encoding($reference, 'UTF-8') || preg_match('/[\x{00}-\x{1F}]/u', $reference) || preg_match(self::UNSENDABLE, $reference)) {
+            throw new InvalidMessageException('The reference contains control characters, non-characters or invalid UTF-8.');
         }
 
         return $reference;
