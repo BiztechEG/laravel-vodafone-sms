@@ -120,7 +120,8 @@ final class Gateway
      * entirely by the rate limit. CampaignResult::unsent() lists what can be
      * sent again later.
      *
-     * @param  iterable<string|SmsMessage>  $recipients
+     * @param  iterable<string|int|\Stringable|SmsMessage>  $recipients  numbers (an int from a numeric
+     *                                                                   column is fine) or messages
      */
     public function campaign(iterable $recipients, ?string $text = null, ?string $reference = null): CampaignResult
     {
@@ -130,12 +131,19 @@ final class Gateway
         $duplicates = 0;
 
         foreach ($recipients as $recipient) {
-            if (is_string($recipient)) {
+            if (is_string($recipient) || is_int($recipient) || $recipient instanceof \Stringable) {
                 if ($text === null) {
                     throw new InvalidMessageException('campaign() needs a text when the recipients are plain numbers.');
                 }
 
-                $recipient = new SmsMessage($recipient, $text);
+                $recipient = new SmsMessage((string) $recipient, $text);
+            }
+
+            if (! $recipient instanceof SmsMessage) {
+                throw new InvalidMessageException(sprintf(
+                    'campaign() takes numbers (string or int) or SmsMessage objects, %s given.',
+                    get_debug_type($recipient),
+                ));
             }
 
             try {

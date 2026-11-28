@@ -209,4 +209,29 @@ final class CampaignTest extends TestCase
         $this->app->forgetInstance(\BiztechEG\VodafoneSms\VodafoneSms::class);
         VodafoneSms::clearResolvedInstances();
     }
+
+    public function test_numbers_may_be_ints_or_stringables(): void
+    {
+        $sms = VodafoneSms::fake();
+        $stringable = new class implements \Stringable
+        {
+            public function __toString(): string
+            {
+                return '01212345678';
+            }
+        };
+
+        $result = VodafoneSms::campaign([1012345678, 201112345678, $stringable, 13], 'hi');
+
+        $this->assertSame(3, $result->submittedCount());
+        $this->assertCount(1, $result->invalid);
+        $sms->assertSentTo('01012345678')->assertSentTo('01112345678')->assertSentTo('01212345678');
+    }
+
+    public function test_an_unsupported_recipient_type_is_a_clear_error(): void
+    {
+        VodafoneSms::fake();
+
+        $this->assertRaises(fn () => VodafoneSms::campaign([['01012345678']], 'hi'), InvalidMessageException::class, 'array given');
+    }
 }

@@ -24,7 +24,7 @@ use Illuminate\Contracts\Events\Dispatcher;
  *
  * @method SubmitResult send(string|list<string> $to, string $text, ?string $reference = null)
  * @method SubmitResult sendMany(iterable<SmsMessage> $messages, ?string $reference = null)
- * @method CampaignResult campaign(iterable<string|SmsMessage> $recipients, ?string $text = null, ?string $reference = null)
+ * @method CampaignResult campaign(iterable<string|int|\Stringable|SmsMessage> $recipients, ?string $text = null, ?string $reference = null)
  * @method SubmitResult submit(Endpoint $endpoint, iterable<SmsMessage> $messages, ?string $reference = null)
  * @method Submission prepare(iterable<SmsMessage> $messages, ?string $reference = null)
  * @method Gateway sender(string $sender)
