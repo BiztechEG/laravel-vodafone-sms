@@ -25,6 +25,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 final class GatewayTest extends TestCase
@@ -297,5 +298,39 @@ final class GatewayTest extends TestCase
 
         $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x', "ref\u{FFFF}"), InvalidMessageException::class, 'reference');
         $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x', "ref\xC3"), InvalidMessageException::class, 'reference');
+    }
+
+    public function test_a_throwing_listener_does_not_fail_a_delivered_send(): void
+    {
+        config()->set('vodafone-sms.log_channel', 'stack');
+        $logged = [];
+        Log::listen(function ($event) use (&$logged) {
+            $logged[] = $event->message.' '.json_encode($event->context);
+        });
+        Event::listen(SmsSubmitted::class, fn () => throw new \RuntimeException('listener boom'));
+        $sms = VodafoneSms::fake();
+
+        $result = VodafoneSms::send('01012345678', 'x');
+
+        $this->assertTrue($result->successful());
+        $sms->assertSentCount(1);
+        $this->assertNotEmpty(array_filter($logged, fn ($line) => str_contains($line, 'vodafone-sms.listener-failed') && str_contains($line, 'RuntimeException')));
+    }
+
+    public function test_a_throwing_listener_does_not_lose_a_campaign(): void
+    {
+        config()->set('vodafone-sms.campaign.chunk_size', 2);
+        $calls = 0;
+        Event::listen(SmsSubmitted::class, function () use (&$calls) {
+            if (++$calls === 2) {
+                throw new \RuntimeException('listener boom');
+            }
+        });
+        $sms = VodafoneSms::fake();
+
+        $result = VodafoneSms::campaign(['01000000001', '01000000002', '01000000003', '01000000004', '01000000005'], 'x');
+
+        $this->assertSame(5, $result->submittedCount());
+        $this->assertCount(3, $sms->submissions());
     }
 }

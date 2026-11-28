@@ -198,6 +198,9 @@ retried instead of counting as sent; `$e->retryable()` is true for `FAILED_TO_SU
 | `Events\SmsRequestRejected` | Vodafone refused a request |
 | `Events\AccountSuspended` | A message came back `SUSPENDED`: alert someone |
 
+A listener that throws does not fail the send (the SMS has already gone out); its exception is reported to your
+exception handler.
+
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
 A listener in the same process sees the SMS texts. A queued listener gets the result with every text blanked, so an
 OTP never sits in the jobs table, and `json_encode()` of a result (what Telescope and Monolog record) gives metadata

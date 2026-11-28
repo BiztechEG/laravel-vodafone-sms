@@ -345,7 +345,7 @@ final class Gateway
 
         if (! $result->accepted()) {
             $this->log->warning('rejected', $context);
-            ($this->events)()->dispatch(new SmsRequestRejected($result));
+            $this->fire(new SmsRequestRejected($result));
 
             throw RequestRejectedException::for($result);
         }
@@ -354,11 +354,27 @@ final class Gateway
 
         if ($result->suspended()) {
             $this->log->warning('suspended', $context);
-            ($this->events)()->dispatch(new AccountSuspended($result));
+            $this->fire(new AccountSuspended($result));
         }
 
-        ($this->events)()->dispatch(new SmsSubmitted($result));
+        $this->fire(new SmsSubmitted($result));
 
         return $result;
+    }
+
+    /**
+     * Events fire after Vodafone has answered, so a listener that throws must
+     * not turn a delivered SMS into an exception (a caller would retry and
+     * send it twice) or lose the rest of a campaign. Its exception is
+     * reported to the app's handler instead.
+     */
+    private function fire(object $event): void
+    {
+        try {
+            ($this->events)()->dispatch($event);
+        } catch (\Throwable $e) {
+            $this->log->warning('listener-failed', ['error' => $e::class]);
+            report($e);
+        }
     }
 }
