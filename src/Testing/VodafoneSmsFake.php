@@ -29,10 +29,12 @@ use Throwable;
  * Numbers in assertions may be written in any accepted format.
  *
  * "Sent" means what Vodafone would have queued: a message whose status is
- * SUBMITTED. attempted() has every message that reached the fake: those
- * accepted with another status (FAILED_TO_SUBMITTED, SUSPENDED, INVALID) and
- * those in a request refused or failed as a whole ($accepted false). None of
- * them is in sent() or the assertions.
+ * SUBMITTED. attempted() has every message of every request that would have
+ * gone to Vodafone: those accepted with another status (FAILED_TO_SUBMITTED,
+ * SUSPENDED, INVALID) and those in a request refused or failed as a whole
+ * ($accepted false). None of them is in sent() or the assertions. A request
+ * that fails the credentials check is not an attempt: in production it never
+ * leaves the server.
  *
  * The fake does not read credentials, so tests need no secrets. Pass
  * checkCredentials: true to fake() to make a missing account_id, password
@@ -149,9 +151,10 @@ final class VodafoneSmsFake implements Transport
     }
 
     /**
-     * Every message that reached the fake, in order: accepted ones whatever
-     * their status, and those in a refused or failed request ($accepted
-     * false, status Unknown).
+     * Every message of every request that would have gone to Vodafone, in
+     * order: accepted ones whatever their status, and those in a refused or
+     * failed request ($accepted false, status Unknown). With checkCredentials,
+     * a request that fails the check is not in it (it would not have left).
      *
      * @param  (Closure(SentSms): bool)|null  $filter
      * @return list<SentSms>

@@ -26,8 +26,8 @@ All notable changes to this package are documented here. The format follows
   fail it either).
 - The `vodafone-sms` notification channel and `VodafoneSmsMessage`. A message Vodafone did not submit throws
   `MessageNotSubmittedException`, so a queued notification is retried.
-- `VodafoneSms::fake()` with assertions (on `SUBMITTED` messages), `attempted()` (every message that reached it, with
-  `SentSms::$accepted`), scripted answers and an optional credentials check.
+- `VodafoneSms::fake()` with assertions (on `SUBMITTED` messages), `attempted()` (every message of a request that would
+  have gone to Vodafone, with `SentSms::$accepted`), scripted answers and an optional credentials check.
 - The `log` driver for machines outside Vodafone's IP whitelist.
 - `vodafone-sms:doctor` and `vodafone-sms:send` (with `--dry-run`).
 - A metadata-only logger, a private HTTP client that follows no redirects, credentials that no dump or serialization

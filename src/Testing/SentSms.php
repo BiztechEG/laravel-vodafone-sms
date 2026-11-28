@@ -7,7 +7,7 @@ use BiztechEG\VodafoneSms\Enums\Endpoint;
 use BiztechEG\VodafoneSms\Enums\SmsStatus;
 
 /**
- * One message that reached the fake, as it would have gone to Vodafone
+ * One message of a request the fake took in, as it would have gone to Vodafone
  * (number normalized, sender resolved to the real sender name). $accepted is
  * false when the whole request was refused or failed (rejectNext(),
  * throwNext()); its status is then Unknown.

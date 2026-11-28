@@ -166,6 +166,7 @@ final class FakeAndDriversTest extends TestCase
         $sms = VodafoneSms::fake(checkCredentials: true);
         $this->assertRaises(fn () => VodafoneSms::send('01012345678', 'x'), ConfigurationException::class, 'secret is not set');
         $sms->assertNothingSent();
+        $this->assertSame([], $sms->attempted(), 'a request that fails the check would never have left');
     }
 
     public function test_a_checking_fake_catches_a_bad_hex_secret(): void
