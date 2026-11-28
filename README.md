@@ -207,7 +207,8 @@ retried instead of counting as sent; `$e->retryable()` is true for `FAILED_TO_SU
 
 A listener that throws does not fail the send (the SMS has already gone out); its exception is reported to your
 exception handler. A log channel or exception handler that throws in turn, or a log channel that cannot be built, is
-ignored for the same reason; `vodafone-sms:doctor` reports a `log_channel` that does not exist.
+ignored for the same reason; `vodafone-sms:doctor` reports a `log_channel` that does not exist or
+cannot be built (a broken driver, a throwing tap, a bad stack member).
 
 Each event carries `$event->result` (a `SubmitResult` with the account name, endpoint, submission and statuses).
 A listener in the same process sees the SMS texts. A `SubmitResult` blanks every text when it is serialized, so an

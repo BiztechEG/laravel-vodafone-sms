@@ -29,7 +29,8 @@ All notable changes to this package are documented here. The format follows
 - `VodafoneSms::fake()` with assertions (on `SUBMITTED` messages), `attempted()` (every message of a request that would
   have gone to Vodafone, with `SentSms::$accepted`), scripted answers and an optional credentials check.
 - The `log` driver for machines outside Vodafone's IP whitelist.
-- `vodafone-sms:doctor` (accounts, senders, limits and a `log_channel` that really builds) and `vodafone-sms:send`
+- `vodafone-sms:doctor` (accounts, senders, limits and a `log_channel` that really builds, taps and stack
+  members included) and `vodafone-sms:send`
   (with `--dry-run`).
 - A metadata-only logger, a private HTTP client that follows no redirects, credentials that no dump or serialization
   shows, client errors reduced to their class and libcurl code (other errors are thrown as they are), a `SubmitResult` that

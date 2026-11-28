@@ -8,6 +8,7 @@ use BiztechEG\VodafoneSms\VodafoneSms;
 use Illuminate\Console\Command;
 use Illuminate\Log\Logger;
 use Illuminate\Log\LogManager;
+use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
@@ -165,8 +166,9 @@ final class DoctorCommand extends Command
      * that throws, so a broken log_channel would otherwise go unnoticed. The
      * channel is therefore built here the way LogManager::get() builds it,
      * resolve() then its taps, without that fallback (and each member of a
-     * stack on its own, since a stack falls back member by member). A channel
-     * already built at runtime, with Log::build() say, is fine.
+     * stack on its own, since a stack falls back member by member; a member
+     * is taken as Laravel takes it: a logger as it is, a name untrimmed). A
+     * channel already built at runtime, with Log::build() say, is fine.
      */
     private function checkLogChannel(mixed $channel): void
     {
@@ -195,7 +197,9 @@ final class DoctorCommand extends Command
         $config = config("logging.channels.{$channel}");
 
         if (! is_array($config)) {
-            return "[{$channel}] is not in logging.channels";
+            return trim($channel) !== $channel && is_array(config('logging.channels.'.trim($channel)))
+                ? "[{$channel}] is not in logging.channels (Laravel does not trim the spaces around a stack member)"
+                : "[{$channel}] is not in logging.channels";
         }
 
         if (in_array($channel, $stack, true)) {
@@ -207,7 +211,15 @@ final class DoctorCommand extends Command
             $members = is_string($members) ? explode(',', $members) : (is_array($members) ? $members : []);
 
             foreach ($members as $member) {
-                $error = $this->logChannelError($manager, trim((string) $member), [...$stack, $channel]);
+                if ($member instanceof LoggerInterface) {
+                    continue;
+                }
+
+                if (! is_string($member)) {
+                    return "the stack [{$channel}] has a member that is neither a channel name nor a logger";
+                }
+
+                $error = $this->logChannelError($manager, $member, [...$stack, $channel]);
 
                 if ($error !== null) {
                     return $error;

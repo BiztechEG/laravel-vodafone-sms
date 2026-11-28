@@ -7,6 +7,7 @@ use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Tests\TestCase;
 use Illuminate\Support\Facades\Log;
 use Monolog\Handler\NullHandler;
+use Monolog\Logger;
 
 final class CommandsTest extends TestCase
 {
@@ -82,6 +83,28 @@ final class CommandsTest extends TestCase
 
         config()->set('logging.channels.tapped.tap', []);
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: tapped-stack')->assertSuccessful();
+    }
+
+    public function test_doctor_takes_stack_members_as_laravel_takes_them(): void
+    {
+        config()->set('logging.channels.objects', ['driver' => 'stack', 'channels' => [new Logger('memory', [new NullHandler])]]);
+        config()->set('logging.channels.spaced', ['driver' => 'stack', 'channels' => 'single, single']);
+        config()->set('logging.channels.listed', ['driver' => 'stack', 'channels' => 'single,single']);
+        config()->set('logging.channels.odd', ['driver' => 'stack', 'channels' => [42]]);
+
+        config()->set('vodafone-sms.log_channel', 'objects');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: objects')->assertSuccessful();
+
+        config()->set('vodafone-sms.log_channel', 'listed');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: listed')->assertSuccessful();
+
+        config()->set('vodafone-sms.log_channel', 'spaced');
+        $this->artisan('vodafone-sms:doctor')
+            ->expectsOutputToContain('[ single] is not in logging.channels (Laravel does not trim')
+            ->assertFailed();
+
+        config()->set('vodafone-sms.log_channel', 'odd');
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('neither a channel name nor a logger')->assertFailed();
     }
 
     public function test_doctor_accepts_a_log_channel_built_at_runtime(): void
