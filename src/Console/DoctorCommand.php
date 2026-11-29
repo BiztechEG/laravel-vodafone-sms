@@ -168,8 +168,9 @@ final class DoctorCommand extends Command
      *
      * The config is checked first without building anything (every name
      * known, no stack containing itself, each member taken as Laravel takes
-     * it: a logger as it is, a name untrimmed, an enum as its value on Laravel
-     * 13, which reads one with enum_value()). The channel is then built once,
+     * it: a logger as it is, a name as LogManager::parseDriver() reads it
+     * (trimmed from Laravel 11.33, as it is before), an enum as its value on
+     * Laravel 13, which reads one with enum_value()). The channel is then built once,
      * through LogManager::channel() as a send builds it, so each tap runs once
      * as it does at runtime. LogManager keeps only a channel it built without
      * the fallback, so every channel that build needed, stack members
@@ -206,6 +207,7 @@ final class DoctorCommand extends Command
      */
     private function logChannelConfigError(mixed $manager, string $channel, array $stack, array &$needed, array &$stale): ?string
     {
+        $channel = $this->channelName($manager, $channel);
         $built = $manager instanceof LogManager && array_key_exists($channel, $manager->getChannels());
         $config = config("logging.channels.{$channel}");
 
@@ -215,7 +217,7 @@ final class DoctorCommand extends Command
             }
 
             return trim($channel) !== $channel && is_array(config('logging.channels.'.trim($channel)))
-                ? "[{$channel}] is not in logging.channels (Laravel does not trim the spaces around a stack member)"
+                ? "[{$channel}] is not in logging.channels (this Laravel version does not trim the spaces around a channel name)"
                 : "[{$channel}] is not in logging.channels";
         }
 
@@ -265,6 +267,26 @@ final class DoctorCommand extends Command
         }
 
         return null;
+    }
+
+    /**
+     * A channel name as the installed LogManager reads it: parseDriver() has
+     * trimmed it since Laravel 11.33 and leaves it as it is before. It reads
+     * only the config, so calling it changes nothing.
+     */
+    private function channelName(mixed $manager, string $name): string
+    {
+        if (! $manager instanceof LogManager) {
+            return $name;
+        }
+
+        try {
+            $parsed = (new \ReflectionMethod($manager, 'parseDriver'))->invoke($manager, $name);
+        } catch (Throwable) {
+            return $name;
+        }
+
+        return is_string($parsed) ? $parsed : $name;
     }
 
     /**

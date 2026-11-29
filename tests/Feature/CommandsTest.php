@@ -140,10 +140,19 @@ final class CommandsTest extends TestCase
         config()->set('vodafone-sms.log_channel', 'listed');
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: listed')->assertSuccessful();
 
-        config()->set('vodafone-sms.log_channel', 'spaced');
-        $this->artisan('vodafone-sms:doctor')
-            ->expectsOutputToContain('[ single] is not in logging.channels (Laravel does not trim')
-            ->assertFailed();
+        Log::forgetChannel('single');
+        Log::channel(' single');
+        $laravelTrims = array_key_exists('single', Log::getChannels());
+        config()->set('logging.channels.padded', ['driver' => 'stack', 'channels' => [' single ']]);
+
+        foreach (['spaced', 'padded'] as $stack) {
+            config()->set('vodafone-sms.log_channel', $stack);
+            $laravelTrims
+                ? $this->artisan('vodafone-sms:doctor')->expectsOutputToContain("log channel: {$stack}")->assertSuccessful()
+                : $this->artisan('vodafone-sms:doctor')
+                    ->expectsOutputToContain('is not in logging.channels (this Laravel version does not trim')
+                    ->assertFailed();
+        }
 
         config()->set('vodafone-sms.log_channel', 'odd');
         $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('neither a channel name nor a logger')->assertFailed();
