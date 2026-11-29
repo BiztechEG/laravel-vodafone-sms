@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
+First release. Not yet run against Vodafone's live service: 1.0.0 follows the first real send.
+
 ### Added
 
 - Submit SMS through Vodafone E'len's notification and campaign interfaces (interface document V5.0), with a
@@ -38,3 +42,6 @@ All notable changes to this package are documented here. The format follows
   lines and JSON quote a status and an error code only when this version knows them, never a raw value from the answer.
 - Config, events, options, the log channel and the driver are read when used, not captured when the manager or a
   gateway is made.
+
+[Unreleased]: https://github.com/BiztechEG/laravel-vodafone-sms/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/BiztechEG/laravel-vodafone-sms/releases/tag/v0.1.0
