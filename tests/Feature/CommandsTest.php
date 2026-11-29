@@ -3,6 +3,7 @@
 namespace BiztechEG\VodafoneSms\Tests\Feature;
 
 use BiztechEG\VodafoneSms\Accounts\AccountRepository;
+use BiztechEG\VodafoneSms\Console\DoctorCommand;
 use BiztechEG\VodafoneSms\Facades\VodafoneSms;
 use BiztechEG\VodafoneSms\Tests\Fixtures\LogChannelName;
 use BiztechEG\VodafoneSms\Tests\TestCase;
@@ -163,9 +164,30 @@ final class CommandsTest extends TestCase
         config()->set('logging.channels.enums', ['driver' => 'stack', 'channels' => [LogChannelName::Single]]);
         config()->set('vodafone-sms.log_channel', 'enums');
 
-        version_compare($this->app->version(), '13.0.0', '>=')
+        try {
+            Log::forgetChannel('single');
+            Log::driver(LogChannelName::Single);
+            $laravelReadsEnums = array_key_exists('single', Log::getChannels());
+        } catch (\Throwable) {
+            $laravelReadsEnums = false;
+        }
+
+        $laravelReadsEnums
             ? $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: enums')->assertSuccessful()
-            : $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('Laravel takes an enum as a channel name from 13 on')->assertFailed();
+            : $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('Laravel takes an enum as a channel name from 13.3 on')->assertFailed();
+    }
+
+    public function test_doctor_knows_which_laravel_versions_read_an_enum_channel_name(): void
+    {
+        $versions = [
+            '13.39.0' => true, '13.3.0' => true, '13.x-dev' => true, '14.x-dev' => true, '14.0.0-beta1' => true,
+            '13.2.0' => false, '13.0.0' => false, '13.0.0-beta1' => false, '12.40.0' => false, '10.48.0' => false,
+            'dev-main' => false,
+        ];
+
+        foreach ($versions as $version => $reads) {
+            $this->assertSame($reads, DoctorCommand::readsEnumChannelNames($version), $version);
+        }
     }
 
     public function test_doctor_accepts_a_log_channel_built_at_runtime(): void

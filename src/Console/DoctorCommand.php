@@ -169,8 +169,8 @@ final class DoctorCommand extends Command
      * The config is checked first without building anything (every name
      * known, no stack containing itself, each member taken as Laravel takes
      * it: a logger as it is, a name as LogManager::parseDriver() reads it
-     * (trimmed from Laravel 11.33, as it is before), an enum as its value on
-     * Laravel 13, which reads one with enum_value()). The channel is then built once,
+     * (trimmed from Laravel 11.33, as it is before), an enum as its value from
+     * Laravel 13.3, which reads one with enum_value()). The channel is then built once,
      * through LogManager::channel() as a send builds it, so each tap runs once
      * as it does at runtime. LogManager keeps only a channel it built without
      * the fallback, so every channel that build needed, stack members
@@ -248,8 +248,8 @@ final class DoctorCommand extends Command
             }
 
             if ($member instanceof UnitEnum) {
-                if (version_compare($this->laravel->version(), '13.0.0', '<')) {
-                    return "the stack [{$channel}] has an enum member: Laravel takes an enum as a channel name from 13 on";
+                if (! self::readsEnumChannelNames($this->laravel->version())) {
+                    return "the stack [{$channel}] has an enum member: Laravel takes an enum as a channel name from 13.3 on";
                 }
 
                 $member = $member instanceof BackedEnum ? (string) $member->value : $member->name;
@@ -267,6 +267,25 @@ final class DoctorCommand extends Command
         }
 
         return null;
+    }
+
+    /**
+     * Whether this Laravel version's LogManager::driver() reads an enum as a
+     * channel name (with enum_value(), from 13.3.0). Only the major and minor
+     * numbers count, so a pre-release or a dev branch ('13.x-dev') is taken
+     * as the release it leads to.
+     *
+     * @internal
+     */
+    public static function readsEnumChannelNames(string $version): bool
+    {
+        if (preg_match('/^v?(\d+)\.(\d+|x)/i', $version, $match) !== 1) {
+            return false;
+        }
+
+        $major = (int) $match[1];
+
+        return $major > 13 || ($major === 13 && (strtolower($match[2]) === 'x' || (int) $match[2] >= 3));
     }
 
     /**
