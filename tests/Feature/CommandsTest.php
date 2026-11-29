@@ -111,6 +111,22 @@ final class CommandsTest extends TestCase
         $this->assertArrayHasKey('once', Log::getChannels(), 'the member was built without the emergency fallback');
     }
 
+    public function test_doctor_builds_again_a_stack_built_while_a_member_was_failing(): void
+    {
+        config()->set('logging.channels.child', ['driver' => 'does-not-exist']);
+        config()->set('logging.channels.parent', ['driver' => 'stack', 'channels' => ['child']]);
+        Log::channel('parent');
+        config()->set('logging.channels.child', ['driver' => 'monolog', 'handler' => NullHandler::class]);
+        Log::channel('child');
+        config()->set('vodafone-sms.log_channel', 'parent');
+
+        $this->artisan('vodafone-sms:doctor')->expectsOutputToContain('log channel: parent')->assertSuccessful();
+
+        $handlers = Log::channel('parent')->getLogger()->getHandlers();
+        $this->assertNotEmpty($handlers);
+        $this->assertContainsOnlyInstancesOf(NullHandler::class, $handlers, 'the emergency logger is gone from the stack');
+    }
+
     public function test_doctor_takes_stack_members_as_laravel_takes_them(): void
     {
         config()->set('logging.channels.objects', ['driver' => 'stack', 'channels' => [new Logger('memory', [new NullHandler])]]);

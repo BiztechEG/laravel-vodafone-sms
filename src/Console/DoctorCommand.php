@@ -176,7 +176,10 @@ final class DoctorCommand extends Command
      * included, must be among its channels afterwards. A failure leaves
      * Laravel's own "Unable to create configured logger" entry, with the
      * exception, in its emergency log. A channel already built, with
-     * Log::build() say, is fine.
+     * Log::build() say, is fine, but a stack already built is forgotten and
+     * built again: one built while a member was failing keeps the emergency
+     * logger in it, even once that member builds. Its members already built
+     * are reused, so their taps do not run again.
      */
     private function checkLogChannel(mixed $channel): void
     {
@@ -187,9 +190,9 @@ final class DoctorCommand extends Command
         }
 
         $manager = $this->laravel->make('log');
-        $needed = [];
-        $error = $this->logChannelConfigError($manager, $channel, [], $needed)
-            ?? $this->logChannelBuildError($manager, $channel, $needed);
+        $needed = $stale = [];
+        $error = $this->logChannelConfigError($manager, $channel, [], $needed, $stale)
+            ?? $this->logChannelBuildError($manager, $channel, $needed, $stale);
 
         $error === null
             ? $this->pass("log channel: {$channel}")
@@ -199,8 +202,9 @@ final class DoctorCommand extends Command
     /**
      * @param  list<string>  $stack  the stacks being checked, to catch one that contains itself
      * @param  list<string>  $needed  the channels the build has to make, filled in here
+     * @param  list<string>  $stale  the stacks already built, to build again, filled in here
      */
-    private function logChannelConfigError(mixed $manager, string $channel, array $stack, array &$needed): ?string
+    private function logChannelConfigError(mixed $manager, string $channel, array $stack, array &$needed, array &$stale): ?string
     {
         $built = $manager instanceof LogManager && array_key_exists($channel, $manager->getChannels());
         $config = config("logging.channels.{$channel}");
@@ -219,12 +223,18 @@ final class DoctorCommand extends Command
             return "the stack [{$channel}] contains itself";
         }
 
-        if (! $built) {
-            $needed[] = $channel;
+        if (($config['driver'] ?? null) !== 'stack') {
+            if (! $built) {
+                $needed[] = $channel;
+            }
+
+            return null;
         }
 
-        if (($config['driver'] ?? null) !== 'stack') {
-            return null;
+        $needed[] = $channel;
+
+        if ($built) {
+            $stale[] = $channel;
         }
 
         $members = $config['channels'] ?? [];
@@ -247,7 +257,7 @@ final class DoctorCommand extends Command
                 return "the stack [{$channel}] has a member that is neither a channel name nor a logger";
             }
 
-            $error = $this->logChannelConfigError($manager, $member, [...$stack, $channel], $needed);
+            $error = $this->logChannelConfigError($manager, $member, [...$stack, $channel], $needed, $stale);
 
             if ($error !== null) {
                 return $error;
@@ -259,10 +269,17 @@ final class DoctorCommand extends Command
 
     /**
      * @param  list<string>  $needed
+     * @param  list<string>  $stale
      */
-    private function logChannelBuildError(mixed $manager, string $channel, array $needed): ?string
+    private function logChannelBuildError(mixed $manager, string $channel, array $needed, array $stale): ?string
     {
         try {
+            if ($manager instanceof LogManager) {
+                foreach ($stale as $name) {
+                    $manager->forgetChannel($name);
+                }
+            }
+
             if (is_object($manager) && method_exists($manager, 'channel')) {
                 $manager->channel($channel);
             }
